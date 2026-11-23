@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Privacy and secret guard (enable with: git config core.hooksPath tools/hooks)
+#
+# Blocks a commit when a staged file
+#   1) contains a secret (gitleaks),
+#   2) contains, or has a path containing, a term from the local denylist
+#      .git/info/personal-denylist.txt (never committed; one term per line,
+#      case-insensitive, '#' starts a comment),
+#   3) is larger than 20 MB.
+# Fails closed: a missing tool or an empty denylist also blocks.
+set -u
+
+fail=0
+git_dir=$(git rev-parse --git-dir)
+denylist="$git_dir/info/personal-denylist.txt"
+max_bytes=$((20 * 1024 * 1024))
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks not found. Install it, or bypass deliberately with --no-verify." >&2
+  exit 1
+fi
+if ! gitleaks git --staged --no-banner --redact >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks reported a finding. Details: gitleaks git --staged --no-banner --redact -v" >&2
+  fail=1
+fi
+
+terms=$(mktemp)
+trap 'rm -f "$terms"' EXIT
+if [ -f "$denylist" ]; then
+  grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$denylist" > "$terms"
+fi
+if [ ! -s "$terms" ]; then
+  echo "pre-commit: denylist missing or empty: $denylist" >&2
+  exit 1
+fi
+
+while IFS= read -r -d '' file; do
+  if printf '%s\n' "$file" | grep -i -F -q -f "$terms"; then
+    echo "pre-commit: path matches the denylist: $file" >&2
+    fail=1
+  fi
+  # Scan the whole staged blob (text and binary, e.g. image metadata).
+  if git show ":$file" | LC_ALL=C grep -a -i -F -q -f "$terms"; then
+    echo "pre-commit: content matches the denylist: $file" >&2
+    fail=1
+  fi
+  if [ "$(git cat-file -s ":$file")" -gt "$max_bytes" ]; then
+    echo "pre-commit: file larger than 20 MB: $file" >&2
+    fail=1
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+exit "$fail"

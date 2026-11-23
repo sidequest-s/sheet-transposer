@@ -1,0 +1,23 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Build output
+build/
+dist/
+*.zip
+
+# Recognition models are downloaded and hash-checked at build time, never committed
+models/
+*.onnx
+
+# Results of local runs (test fixtures live in tests/fixtures/ and are tracked)
+*.musicxml
+!tests/fixtures/**/*.musicxml
+*_transposed_*
+
+# OS
+.DS_Store
+Thumbs.db

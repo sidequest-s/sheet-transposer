@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Blocks a commit message that contains a term from the local denylist
+# (.git/info/personal-denylist.txt, see pre-commit). Fails closed.
+set -u
+
+git_dir=$(git rev-parse --git-dir)
+denylist="$git_dir/info/personal-denylist.txt"
+
+terms=$(mktemp)
+trap 'rm -f "$terms"' EXIT
+if [ -f "$denylist" ]; then
+  grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' "$denylist" > "$terms"
+fi
+if [ ! -s "$terms" ]; then
+  echo "commit-msg: denylist missing or empty: $denylist" >&2
+  exit 1
+fi
+
+if grep -v '^#' "$1" | grep -i -F -q -f "$terms"; then
+  echo "commit-msg: the commit message contains a term from the local denylist." >&2
+  exit 1
+fi
+exit 0
