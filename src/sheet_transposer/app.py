@@ -1,0 +1,500 @@
+"""Desktop window (PySide6).
+
+Flow: open image -> (optionally drag a rectangle over the notes) -> Recognize ->
+pick a staff -> choose transposition, octave, key spelling, note names -> Save.
+
+The user's file is never decoded by Qt: it is validated and re-encoded by
+image_input first, and only that clean copy is displayed and recognized. Temporary
+files live in one folder that is removed when the window closes. No settings are
+stored.
+"""
+
+from __future__ import annotations
+
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+from PySide6.QtCore import QRect, QRectF, QSize, Qt, QThread, Signal
+from PySide6.QtGui import QAction, QIcon, QPen, QPixmap
+from PySide6.QtWidgets import (
+    QApplication,
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFormLayout,
+    QGraphicsPixmapItem,
+    QGraphicsRectItem,
+    QGraphicsScene,
+    QGraphicsView,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QRadioButton,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import __version__
+from .image_input import InputImageError, prepare_image
+from .models import ModelError, verify_models
+from .musicxml_io import (
+    NameStyle,
+    StaffInfo,
+    extract_staff,
+    list_staves,
+    parse_musicxml,
+    suggest_octave_for,
+    to_string,
+    transpose_score,
+)
+from .omr import RecognitionError, recognize
+from .render import render_image, render_pdf
+from .transpose import DEFAULT_SEMITONES, TRANSPOSITION_LABELS, Spelling
+
+SOURCE_URL = "https://github.com/sidequest-s/sheet-transposer"
+THUMBNAIL_SIZE = QSize(420, 70)
+
+
+class PixmapView(QGraphicsView):
+    """Shows one pixmap, scaled to fit the view."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setScene(QGraphicsScene(self))
+        self._item = QGraphicsPixmapItem()
+        self.scene().addItem(self._item)
+        self.setMinimumSize(300, 200)
+
+    def set_pixmap(self, pixmap: QPixmap) -> None:
+        self._item.setPixmap(pixmap)
+        self.scene().setSceneRect(QRectF(pixmap.rect()))
+        self._fit()
+
+    def pixmap(self) -> QPixmap:
+        return self._item.pixmap()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self) -> None:
+        if not self._item.pixmap().isNull():
+            self.fitInView(self._item, Qt.AspectRatioMode.KeepAspectRatio)
+
+
+class ImageView(PixmapView):
+    """The original image; dragging a rectangle selects the area to recognize."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
+        self.rubberBandChanged.connect(self._on_rubber_band)
+        self._frame = QGraphicsRectItem()
+        self._frame.setPen(QPen(Qt.GlobalColor.blue, 0, Qt.PenStyle.DashLine))
+        self.scene().addItem(self._frame)
+        self._selection: QRectF | None = None
+
+    def set_pixmap(self, pixmap: QPixmap) -> None:
+        super().set_pixmap(pixmap)
+        self.clear_selection()
+
+    def clear_selection(self) -> None:
+        self._selection = None
+        self._frame.setRect(QRectF())
+
+    def crop(self) -> tuple[int, int, int, int] | None:
+        if self._selection is None:
+            return None
+        r = self._selection.toRect()
+        return (r.left(), r.top(), r.right() + 1, r.bottom() + 1)
+
+    def _on_rubber_band(self, viewport_rect: QRect, start, end) -> None:
+        if viewport_rect.isNull():  # drag finished
+            return
+        bounds = QRectF(self.pixmap().rect())
+        selection = QRectF(start, end).normalized().intersected(bounds)
+        if selection.width() >= 10 and selection.height() >= 10:
+            self._selection = selection
+            self._frame.setRect(selection)
+
+
+class RecognitionThread(QThread):
+    succeeded = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, image: Path, crop: tuple[int, int, int, int] | None) -> None:
+        super().__init__()
+        self.image, self.crop = image, crop
+
+    def run(self) -> None:
+        try:
+            self.succeeded.emit(recognize(self.image, self.crop))
+        except (InputImageError, RecognitionError) as error:
+            self.failed.emit(str(error))
+        except Exception:  # noqa: BLE001 - never crash the window
+            self.failed.emit("Unexpected error during recognition.")
+
+
+class MainWindow(QMainWindow):
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle("Sheet Transposer")
+        self.work_dir = tempfile.mkdtemp(prefix="sheet-transposer-")
+        self.source: Path | None = None
+        self.clean_image: Path | None = None
+        self.crop_offset = (0, 0)
+        self.score = None
+        self.staves: list[StaffInfo] = []
+        self.line = None
+        self.result_xml = ""
+        self.suggested_octave = 0
+        self._thread: RecognitionThread | None = None
+        self._models_ok = True
+        self._build_ui()
+        self._check_models()
+
+    # --- layout -------------------------------------------------------------
+
+    def _build_ui(self) -> None:
+        open_action = QAction("Open image…", self)
+        open_action.triggered.connect(self._choose_image)
+        about_action = QAction("About", self)
+        about_action.triggered.connect(self._about)
+        toolbar = self.addToolBar("Main")
+        toolbar.addAction(open_action)
+        self.recognize_button = QPushButton("Recognize")
+        self.recognize_button.setEnabled(False)
+        self.recognize_button.clicked.connect(self._start_recognition)
+        toolbar.addWidget(self.recognize_button)
+        toolbar.addAction(about_action)
+
+        self.image_view = ImageView()
+        self.result_view = PixmapView()
+        original = self._titled("Original — drag a rectangle over the notes (optional)", self.image_view)
+        result = self._titled("Result", self.result_view)
+        splitter = QSplitter()
+        splitter.addWidget(original)
+        splitter.addWidget(result)
+
+        self.staff_list = QListWidget()
+        self.staff_list.setIconSize(THUMBNAIL_SIZE)
+        self.staff_list.setMaximumHeight(170)
+        self.staff_list.currentRowChanged.connect(self._on_staff_changed)
+
+        self.semitones = QComboBox()
+        for value in range(-11, 12):
+            text = f"{value:+d}" if value else "0"
+            label = TRANSPOSITION_LABELS.get(value)
+            if label:
+                text += f"  ({label}{', default' if value == DEFAULT_SEMITONES else ''})"
+            self.semitones.addItem(text, value)
+        self.semitones.setCurrentIndex(self.semitones.findData(DEFAULT_SEMITONES))
+        self.semitones.currentIndexChanged.connect(self._on_semitones_changed)
+
+        self.octave_buttons = QButtonGroup(self)
+        octave_row = QHBoxLayout()
+        for value in (-1, 0, 1):
+            button = QRadioButton(f"{value:+d}" if value else "0")
+            button.setProperty("octave", value)
+            self.octave_buttons.addButton(button)
+            octave_row.addWidget(button)
+        octave_row.addStretch()
+        self.octave_buttons.buttonClicked.connect(lambda _: self._update_preview())
+
+        spelling_row = QHBoxLayout()
+        self.spelling_fewer = QRadioButton("fewer accidentals")
+        self.spelling_sharps = QRadioButton("prefer ♯")
+        self.spelling_flats = QRadioButton("prefer ♭")
+        self.spelling_fewer.setChecked(True)
+        spelling_group = QButtonGroup(self)
+        for button in (self.spelling_fewer, self.spelling_sharps, self.spelling_flats):
+            spelling_group.addButton(button)
+            spelling_row.addWidget(button)
+            button.toggled.connect(self._on_option_toggled)
+        spelling_row.addStretch()
+
+        names_row = QHBoxLayout()
+        self.names_check = QCheckBox("Note names above the notes")
+        self.names_english = QRadioButton("English (B, Bb)")
+        self.names_german = QRadioButton("German (H, B)")
+        self.names_english.setChecked(True)
+        names_group = QButtonGroup(self)
+        names_row.addWidget(self.names_check)
+        for button in (self.names_english, self.names_german):
+            names_group.addButton(button)
+            names_row.addWidget(button)
+            button.toggled.connect(self._on_option_toggled)
+        self.names_check.toggled.connect(self._on_option_toggled)
+        names_row.addStretch()
+
+        save_row = QHBoxLayout()
+        self.pdf_check = QCheckBox("Also save PDF")
+        self.musicxml_check = QCheckBox("Also save MusicXML")
+        self.save_button = QPushButton("Save")
+        self.save_button.setEnabled(False)
+        self.save_button.clicked.connect(self.save)
+        save_row.addWidget(self.pdf_check)
+        save_row.addWidget(self.musicxml_check)
+        save_row.addStretch()
+        save_row.addWidget(self.save_button)
+
+        folder_row = QHBoxLayout()
+        self.output_folder = QLineEdit()
+        self.output_folder.setReadOnly(True)
+        change = QPushButton("Change…")
+        change.clicked.connect(self._choose_folder)
+        folder_row.addWidget(self.output_folder)
+        folder_row.addWidget(change)
+
+        form = QFormLayout()
+        form.addRow("Staff:", self.staff_list)
+        form.addRow("Transpose (semitones):", self.semitones)
+        form.addRow("Octave:", octave_row)
+        form.addRow("Key spelling:", spelling_row)
+        form.addRow("", names_row)
+        form.addRow("Output folder:", folder_row)
+        form.addRow("", save_row)
+        controls = QWidget()
+        controls.setLayout(form)
+
+        central = QWidget()
+        layout = QVBoxLayout(central)
+        layout.addWidget(splitter, stretch=1)
+        layout.addWidget(controls)
+        self.setCentralWidget(central)
+
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setMaximumWidth(160)
+        self.progress.hide()
+        self.statusBar().addPermanentWidget(self.progress)
+        self.resize(1200, 860)
+
+    @staticmethod
+    def _titled(title: str, widget: QWidget) -> QWidget:
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(QLabel(title))
+        layout.addWidget(widget)
+        return box
+
+    # --- actions --------------------------------------------------------------
+
+    def _check_models(self) -> None:
+        try:
+            verify_models()
+        except ModelError as error:
+            self._models_ok = False
+            QMessageBox.critical(
+                self,
+                "Recognition unavailable",
+                f"{error}\n\nPlease download the program again from the official release page.",
+            )
+
+    def _choose_image(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Open image", "", "Images (*.png *.jpg *.jpeg)")
+        if path:
+            self.load_image(Path(path))
+
+    def load_image(self, path: Path) -> None:
+        display_dir = Path(self.work_dir) / "display"
+        try:
+            clean = prepare_image(path, display_dir)
+        except InputImageError as error:
+            QMessageBox.warning(self, "Cannot open image", str(error))
+            return
+        self.source, self.clean_image = path, clean
+        self.image_view.set_pixmap(QPixmap(str(clean)))
+        self.set_output_folder(path.parent)
+        self._reset_result()
+        self.recognize_button.setEnabled(self._models_ok)
+        self.statusBar().showMessage("Optional: drag a rectangle over the notes, then click Recognize.")
+
+    def set_output_folder(self, folder: Path) -> None:
+        self.output_folder.setText(str(folder))
+
+    def _choose_folder(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, "Output folder", self.output_folder.text())
+        if folder:
+            self.set_output_folder(Path(folder))
+
+    def _start_recognition(self) -> None:
+        if self.clean_image is None or self._thread is not None:
+            return
+        crop = self.image_view.crop()
+        self.crop_offset = (crop[0], crop[1]) if crop else (0, 0)
+        self._thread = RecognitionThread(self.clean_image, crop)
+        self._thread.succeeded.connect(self.apply_recognition)
+        self._thread.failed.connect(self._recognition_failed)
+        self._thread.finished.connect(self._recognition_done)
+        self.recognize_button.setEnabled(False)
+        self.progress.show()
+        self.statusBar().showMessage("Recognizing notes…")
+        self._thread.start()
+
+    def _recognition_done(self) -> None:
+        self.progress.hide()
+        self.recognize_button.setEnabled(self._models_ok)
+        self._thread = None
+
+    def _recognition_failed(self, message: str) -> None:
+        self.statusBar().clearMessage()
+        QMessageBox.warning(self, "Recognition failed", message)
+
+    def apply_recognition(self, musicxml: str) -> None:
+        self.score = parse_musicxml(musicxml)
+        self.staves = list_staves(self.score)
+        self.staff_list.blockSignals(True)
+        self.staff_list.clear()
+        first_usable = None
+        for staff in self.staves:
+            text = f"{staff.index}: {staff.name or 'Staff'}  ({staff.note_count} notes)"
+            item = QListWidgetItem(self._thumbnail(staff), text)
+            if staff.suspected_drums:
+                item.setText(text + "  — drums, not supported")
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled & ~Qt.ItemFlag.ItemIsSelectable)
+            elif first_usable is None:
+                first_usable = staff.index - 1
+            self.staff_list.addItem(item)
+        self.staff_list.blockSignals(False)
+        if first_usable is None:
+            self.statusBar().showMessage("No usable staff was recognized.")
+            return
+        self.staff_list.setCurrentRow(first_usable)
+        self._on_staff_changed(first_usable)
+        self.statusBar().showMessage("Recognized. Check the result before saving.")
+
+    def _thumbnail(self, staff: StaffInfo) -> QIcon:
+        pixmap = self.image_view.pixmap()
+        if staff.box is None or pixmap.isNull():
+            return QIcon()
+        left, top, right, bottom = staff.box
+        top += self.crop_offset[1]
+        bottom += self.crop_offset[1]
+        margin = max(20, (bottom - top) // 2)
+        area = QRect(0, max(0, top - margin), pixmap.width(), bottom - top + 2 * margin)
+        return QIcon(pixmap.copy(area.intersected(pixmap.rect())))
+
+    def _on_staff_changed(self, row: int) -> None:
+        if row < 0 or row >= len(self.staves) or self.score is None:
+            return
+        staff = self.staves[row]
+        self.line = extract_staff(self.score, staff.part_id, staff.staff)
+        self._apply_suggested_octave()
+        self._update_preview()
+
+    def _on_semitones_changed(self) -> None:
+        if self.line is not None:
+            self._apply_suggested_octave()
+            self._update_preview()
+
+    def _on_option_toggled(self, checked: bool = True) -> None:
+        if checked or self.sender() is self.names_check:
+            self._update_preview()
+
+    def _spelling(self) -> Spelling:
+        if self.spelling_sharps.isChecked():
+            return Spelling.SHARPS
+        if self.spelling_flats.isChecked():
+            return Spelling.FLATS
+        return Spelling.FEWER
+
+    def _apply_suggested_octave(self) -> None:
+        self.suggested_octave = suggest_octave_for(self.line, self.semitones.currentData(), self._spelling())
+        for button in self.octave_buttons.buttons():
+            value = button.property("octave")
+            base = f"{value:+d}" if value else "0"
+            button.setText(base + (" (suggested)" if value == self.suggested_octave else ""))
+            button.setChecked(value == self.suggested_octave)
+
+    def _octave(self) -> int:
+        checked = self.octave_buttons.checkedButton()
+        return checked.property("octave") if checked else self.suggested_octave
+
+    def _update_preview(self) -> None:
+        if self.line is None:
+            return
+        names = None
+        if self.names_check.isChecked():
+            names = NameStyle.GERMAN if self.names_german.isChecked() else NameStyle.ENGLISH
+        transposed = transpose_score(
+            self.line, self.semitones.currentData(), self._octave(), self._spelling(), names
+        )
+        self.result_xml = to_string(transposed)
+        try:
+            self.result_view.set_pixmap(QPixmap.fromImage(render_image(self.result_xml)))
+        except ValueError as error:
+            self.statusBar().showMessage(str(error))
+            return
+        self.save_button.setEnabled(True)
+
+    def _reset_result(self) -> None:
+        self.score, self.staves, self.line, self.result_xml = None, [], None, ""
+        self.staff_list.clear()
+        self.result_view.set_pixmap(QPixmap())
+        self.save_button.setEnabled(False)
+
+    def save(self) -> None:
+        if not self.result_xml or self.source is None:
+            return
+        folder = Path(self.output_folder.text())
+        stem = f"{self.source.stem}_transposed_{self.semitones.currentData():+d}"
+        targets = [folder / f"{stem}.png"]
+        if self.pdf_check.isChecked():
+            targets.append(folder / f"{stem}.pdf")
+        if self.musicxml_check.isChecked():
+            targets.append(folder / f"{stem}.musicxml")
+        existing = [t.name for t in targets if t.exists()]
+        if existing:
+            answer = QMessageBox.question(
+                self, "Overwrite?", "These files already exist:\n" + "\n".join(existing) + "\n\nOverwrite them?"
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        try:
+            for target in targets:
+                if target.suffix == ".png":
+                    self.result_view.pixmap().save(str(target), "PNG")
+                elif target.suffix == ".pdf":
+                    render_pdf(self.result_xml, target)
+                else:
+                    target.write_text(self.result_xml, encoding="utf-8")
+        except OSError as error:
+            QMessageBox.warning(self, "Saving failed", str(error))
+            return
+        self.statusBar().showMessage("Saved: " + ", ".join(t.name for t in targets))
+
+    def _about(self) -> None:
+        QMessageBox.about(
+            self,
+            "About Sheet Transposer",
+            f"Sheet Transposer {__version__}<br>"
+            "Works offline. No data leaves this computer.<br><br>"
+            "Free software under the GNU AGPL v3. Source code: "
+            f'<a href="{SOURCE_URL}">{SOURCE_URL}</a><br>'
+            "Note recognition by homr; engraving by Verovio.",
+        )
+
+    def closeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
+        if self._thread is not None:
+            self._thread.wait()
+        shutil.rmtree(self.work_dir, ignore_errors=True)
+        super().closeEvent(event)
+
+
+def main() -> int:
+    app = QApplication.instance() or QApplication(sys.argv)
+    window = MainWindow()
+    window.show()
+    return app.exec()

@@ -22,6 +22,19 @@ COMFORT_LOW = 60  # C4
 COMFORT_HIGH = 79  # G5
 
 OCTAVE_CHOICES = (-1, 0, 1)
+DEFAULT_SEMITONES = 2
+
+# Written pitch relative to concert pitch for common transposing instruments
+# (sources: Wikipedia "Transposing instrument"; intmus.github.io "Instrumental
+# Transpositions and Ranges"). Only intervals within -11..+11 are labelled.
+TRANSPOSITION_LABELS = {
+    0: "concert pitch, C instruments",
+    2: "Bb trumpet, Bb clarinet",
+    3: "A clarinet",
+    7: "F horn",
+    9: "Eb alto sax",
+    -3: "Eb clarinet",
+}
 
 
 class Spelling(Enum):

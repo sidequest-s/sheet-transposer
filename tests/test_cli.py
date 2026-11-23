@@ -1,0 +1,78 @@
+"""Tests for the command line interface (also used for the smoke test of built apps)."""
+
+from pathlib import Path
+
+import pytest
+
+from sheet_transposer import cli
+from sheet_transposer.models import ModelError
+from sheet_transposer.musicxml_io import parse_musicxml
+from sheet_transposer.transpose import TRANSPOSITION_LABELS
+
+FIXTURES = Path(__file__).parent / "fixtures"
+SCALE = FIXTURES / "scale_d_major.png"
+
+
+def test_labels_cover_the_default_and_are_in_range():
+    assert TRANSPOSITION_LABELS[2].startswith("Bb trumpet")
+    assert all(-11 <= k <= 11 for k in TRANSPOSITION_LABELS)
+
+
+def test_transposes_to_png_pdf_and_musicxml(tmp_path, capsys):
+    out = tmp_path / "result.png"
+    code = cli.main([str(SCALE), str(out), "--pdf", "--musicxml", "--names", "de"])
+    assert code == 0
+    assert out.read_bytes().startswith(b"\x89PNG")
+    assert (tmp_path / "result.pdf").read_bytes().startswith(b"%PDF")
+    score = parse_musicxml((tmp_path / "result.musicxml").read_text(encoding="utf-8"))
+    assert score.findtext(".//key/fifths") == "4"  # D major +2 -> E major
+    assert score.find(".//lyric/text").text == "E"
+    assert "saved" in capsys.readouterr().out
+
+
+def test_default_is_plus_two_and_suggested_octave(tmp_path, capsys):
+    out = tmp_path / "result.png"
+    assert cli.main([str(SCALE), str(out), "--musicxml"]) == 0
+    text = capsys.readouterr().out
+    assert "+2 semitones" in text and "octave" in text
+
+
+def test_list_staves(capsys):
+    assert cli.main([str(SCALE), "--list-staves"]) == 0
+    assert "1:" in capsys.readouterr().out
+
+
+def test_refuses_to_overwrite_without_force(tmp_path, capsys):
+    out = tmp_path / "result.png"
+    out.write_bytes(b"existing")
+    assert cli.main([str(SCALE), str(out)]) == 1
+    assert out.read_bytes() == b"existing"
+    assert cli.main([str(SCALE), str(out), "--force"]) == 0
+
+
+def test_unsupported_input_gives_hint(tmp_path, capsys):
+    bad = tmp_path / "scan.bmp"
+    bad.write_bytes(b"BM" + b"\0" * 64)
+    assert cli.main([str(bad), str(tmp_path / "out.png")]) == 2
+    assert "PNG" in capsys.readouterr().err
+
+
+def test_invalid_staff_number(tmp_path, capsys):
+    assert cli.main([str(SCALE), str(tmp_path / "out.png"), "--staff", "7"]) == 1
+    assert "staff" in capsys.readouterr().err
+
+
+def test_model_problem_stops_before_anything_else(tmp_path, monkeypatch, capsys):
+    def broken(*args, **kwargs):
+        raise ModelError("Recognition models failed verification: x.onnx: missing")
+
+    monkeypatch.setattr(cli, "verify_models", broken)
+    assert cli.main([str(SCALE), str(tmp_path / "out.png")]) == 4
+    assert "models" in capsys.readouterr().err
+    assert not (tmp_path / "out.png").exists()
+
+
+@pytest.mark.parametrize("value", ["12", "-12", "x"])
+def test_semitones_out_of_range_rejected(value):
+    with pytest.raises(SystemExit):
+        cli.main([str(SCALE), "out.png", "--semitones", value])

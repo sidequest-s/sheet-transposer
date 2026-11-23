@@ -1,0 +1,119 @@
+"""Tests for the desktop window, run headless (no recognition: a fixture score is injected)."""
+
+import os
+from pathlib import Path
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+from sheet_transposer.app import MainWindow  # noqa: E402
+
+FIXTURES = Path(__file__).parent / "fixtures"
+SCORE = (FIXTURES / "score_four_parts.musicxml").read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def qt_app():
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def window(qt_app, tmp_path):
+    source = tmp_path / "my screenshot.png"
+    source.write_bytes((FIXTURES / "scale_d_major.png").read_bytes())
+    win = MainWindow()
+    win.load_image(source)
+    win.apply_recognition(SCORE)
+    yield win
+    win.close()
+
+
+def test_defaults(window, tmp_path):
+    assert window.semitones.currentData() == 2
+    assert "Bb trumpet" in window.semitones.currentText()
+    assert window.semitones.count() == 23
+    assert window.output_folder.text() == str(tmp_path)
+    assert window.names_check.isChecked() is False
+
+
+def test_staff_list_with_drums_greyed_out(window):
+    items = [window.staff_list.item(i) for i in range(window.staff_list.count())]
+    assert len(items) == 5
+    enabled = [bool(item.flags() & Qt.ItemFlag.ItemIsEnabled) for item in items]
+    assert enabled == [True, True, True, True, False]
+    assert "not supported" in items[4].text()
+    assert window.staff_list.currentRow() == 0
+    assert not items[0].icon().isNull()
+
+
+def test_preview_and_suggested_octave(window):
+    assert not window.result_view.pixmap().isNull()
+    checked = [b for b in window.octave_buttons.buttons() if b.isChecked()]
+    assert len(checked) == 1 and "suggested" in checked[0].text()
+
+
+def test_option_changes_update_the_preview(window):
+    before = window.result_xml
+    window.spelling_sharps.setChecked(True)
+    assert window.result_xml != before
+    assert "<fifths>7</fifths>" in window.result_xml
+    window.names_check.setChecked(True)
+    window.names_german.setChecked(True)
+    assert "<text>Ais</text>" in window.result_xml
+
+
+def test_save_writes_selected_files(window, tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    out.mkdir()
+    window.set_output_folder(out)
+    window.pdf_check.setChecked(True)
+    window.musicxml_check.setChecked(True)
+    window.save()
+    names = sorted(p.name for p in out.iterdir())
+    assert names == [
+        "my screenshot_transposed_+2.musicxml",
+        "my screenshot_transposed_+2.pdf",
+        "my screenshot_transposed_+2.png",
+    ]
+
+
+def test_save_asks_before_overwriting(window, tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    out.mkdir()
+    window.set_output_folder(out)
+    target = out / "my screenshot_transposed_+2.png"
+    target.write_bytes(b"keep me")
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+    window.save()
+    assert target.read_bytes() == b"keep me"
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    window.save()
+    assert target.read_bytes().startswith(b"\x89PNG")
+
+
+def test_unsupported_image_shows_message(qt_app, tmp_path, monkeypatch):
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a[2]))
+    bad = tmp_path / "scan.bmp"
+    bad.write_bytes(b"BM" + b"\0" * 64)
+    win = MainWindow()
+    win.load_image(bad)
+    assert shown and "PNG" in shown[0]
+    assert not win.recognize_button.isEnabled()
+    win.close()
+
+
+def test_temporary_files_are_removed_on_close(qt_app, tmp_path):
+    source = tmp_path / "a.png"
+    source.write_bytes((FIXTURES / "scale_d_major.png").read_bytes())
+    win = MainWindow()
+    win.load_image(source)
+    work = Path(win.work_dir)
+    assert work.exists()
+    win.close()
+    assert not work.exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.png"]

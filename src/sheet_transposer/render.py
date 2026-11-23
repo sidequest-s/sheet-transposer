@@ -13,8 +13,9 @@ from pathlib import Path
 
 import verovio
 from PySide6.QtCore import QByteArray, QMarginsF, QRectF
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter
+from PySide6.QtGui import QColor, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter
 from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QApplication
 
 from .musicxml_io import parse_musicxml, to_string
 
@@ -39,11 +40,15 @@ _qt_app = None
 
 
 def _ensure_qt() -> None:
-    """Qt's painting classes need an application object; create a headless one if needed."""
+    """Qt's painting classes need an application object; create a headless one if needed.
+
+    A QApplication (not just QGuiApplication) so that windows still work if the GUI
+    starts later in the same process.
+    """
     global _qt_app
-    if QGuiApplication.instance() is None:
+    if QApplication.instance() is None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        _qt_app = QGuiApplication([])
+        _qt_app = QApplication([])
 
 
 def render_svg_pages(musicxml: str, fit_height: bool = True) -> list[str]:
@@ -98,6 +103,14 @@ def _renderer(svg: str) -> QSvgRenderer:
 
 def render_png(musicxml: str, target: Path) -> Path:
     """All pages stacked into one PNG, PNG_WIDTH pixels wide, white background."""
+    image = render_image(musicxml)
+    if not image.save(str(target), "PNG"):
+        raise OSError(f"could not write {target}")
+    return target
+
+
+def render_image(musicxml: str) -> QImage:
+    """All pages stacked into one image, PNG_WIDTH pixels wide, white background."""
     _ensure_qt()
     renderers = [_renderer(svg) for svg in render_svg_pages(musicxml, fit_height=True)]
     heights = []
@@ -113,9 +126,7 @@ def render_png(musicxml: str, target: Path) -> Path:
         renderer.render(painter, QRectF(0, top, PNG_WIDTH, height))
         top += height
     painter.end()
-    if not image.save(str(target), "PNG"):
-        raise OSError(f"could not write {target}")
-    return target
+    return image
 
 
 def render_pdf(musicxml: str, target: Path) -> Path:
