@@ -1,0 +1,58 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- Synthetic test score, invented notes (no real piece). Mimics the structure of homr
+     output: vocal line, piano grand staff with chords and backups, bass, and a drum
+     staff that homr reports as C clef in C major. -->
+<score-partwise version="4.0">
+  <part-list>
+    <score-part id="P1"><part-name>Voice</part-name></score-part>
+    <score-part id="P2"><part-name>Piano</part-name></score-part>
+    <score-part id="P3"><part-name>Voice</part-name></score-part>
+    <score-part id="P4"><part-name>Voice</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <attributes><clef number="1"><sign>G</sign><line>2</line></clef><key><fifths>5</fifths></key></attributes>
+      <note><rest/><duration>2</duration><type>eighth</type><voice>1</voice><staff>1</staff><notations/><!-- imgpos: 100, 40 --></note>
+      <note><pitch><step>G</step><octave>4</octave><alter>1</alter></pitch><duration>2</duration><type>eighth</type><voice>1</voice><staff>1</staff><notations/><!-- imgpos: 140, 44 --></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><voice>1</voice><staff>1</staff><notations><tied type="start"/></notations><!-- imgpos: 180, 38 --></note>
+      <note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><voice>1</voice><staff>1</staff><notations><tied type="stop"/></notations><!-- imgpos: 220, 38 --></note>
+      <note><pitch><step>A</step><octave>4</octave><alter>1</alter></pitch><duration>4</duration><type>quarter</type><voice>1</voice><staff>1</staff><notations/><!-- imgpos: 260, 41 --></note>
+    </measure>
+    <measure number="2"><print new-system="yes"/>
+      <note><pitch><step>F</step><octave>5</octave><alter>1</alter></pitch><duration>8</duration><type>half</type><voice>1</voice><staff>1</staff><notations/><!-- imgpos: 120, 630 --></note>
+      <note><pitch><step>C</step><octave>5</octave><alter>1</alter></pitch><duration>8</duration><type>half</type><voice>1</voice><staff>1</staff><notations/><!-- imgpos: 180, 635 --></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes><divisions>4</divisions><staves>2</staves><part-symbol>brace</part-symbol><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <attributes><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef><key><fifths>5</fifths></key></attributes>
+      <direction placement="below"><direction-type><dynamics><mp/></dynamics></direction-type><staff>1</staff></direction>
+      <note><pitch><step>D</step><octave>4</octave><alter>1</alter></pitch><duration>8</duration><type>half</type><voice>1</voice><staff>1</staff><notations/><!-- imgpos: 110, 150 --></note>
+      <note><chord/><pitch><step>F</step><octave>4</octave><alter>1</alter></pitch><duration>8</duration><type>half</type><voice>1</voice><staff>1</staff><notations/><!-- imgpos: 110, 145 --></note>
+      <note><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>8</duration><type>half</type><voice>1</voice><staff>1</staff><notations/><!-- imgpos: 110, 140 --></note>
+      <backup><duration>8</duration></backup>
+      <note><pitch><step>B</step><octave>2</octave></pitch><duration>8</duration><type>half</type><voice>5</voice><staff>2</staff><notations/><!-- imgpos: 112, 230 --></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>8</duration><type>half</type><voice>1</voice><staff>1</staff><notations/><!-- imgpos: 250, 135 --></note>
+      <backup><duration>8</duration></backup>
+      <note><rest/><duration>8</duration><type>half</type><voice>5</voice><staff>2</staff><notations/><!-- imgpos: 252, 235 --></note>
+    </measure>
+  </part>
+  <part id="P3">
+    <measure number="1">
+      <attributes><divisions>4</divisions></attributes>
+      <attributes><clef number="1"><sign>F</sign><line>4</line></clef><key><fifths>5</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>B</step><octave>2</octave></pitch><duration>16</duration><type>whole</type><voice>1</voice><staff>1</staff><notations/><!-- imgpos: 120, 320 --></note>
+    </measure>
+  </part>
+  <part id="P4">
+    <measure number="1">
+      <attributes><divisions>4</divisions></attributes>
+      <attributes><clef number="1"><sign>C</sign><line>3</line></clef><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>4</duration><type>quarter</type><voice>1</voice><staff>1</staff><notations/><!-- imgpos: 100, 420 --></note>
+      <note><pitch><step>G</step><octave>3</octave></pitch><duration>4</duration><type>quarter</type><voice>1</voice><staff>1</staff><notations/><!-- imgpos: 140, 430 --></note>
+      <note><rest/><duration>8</duration><type>half</type><voice>1</voice><staff>1</staff><notations/><!-- imgpos: 200, 425 --></note>
+    </measure>
+  </part>
+</score-partwise>
