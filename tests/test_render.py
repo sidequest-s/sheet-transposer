@@ -20,6 +20,19 @@ from sheet_transposer.transpose import Spelling
 FIXTURE = Path(__file__).parent / "fixtures" / "score_four_parts.musicxml"
 
 
+@pytest.fixture
+def qt_messages(tmp_path):
+    """Collect Qt's warnings while a test runs."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import qInstallMessageHandler
+
+    collected = SimpleNamespace(items=[], tmp=tmp_path)
+    previous = qInstallMessageHandler(lambda mode, context, message: collected.items.append(message))
+    yield collected
+    qInstallMessageHandler(previous)
+
+
 def transposed(octave_shift=0, names=None, repeat=1) -> str:
     """The fixture's vocal line, +2 semitones; `repeat` > 1 makes a long piece."""
     line = extract_staff(parse_musicxml(FIXTURE.read_text(encoding="utf-8")), "P1", 1)
@@ -52,6 +65,12 @@ def test_svg_is_made_qt_compatible():
     assert len(re.findall(r"<svg\b", fixed)) == 1
     assert 'font-size="0px"' not in fixed
     assert ">A#<" in fixed
+    assert not re.search(r"<tspan[^>]*>\s*<tspan", fixed)  # no nested tspan (SVG Tiny)
+
+
+def test_qt_reports_no_svg_problems(qt_messages):
+    render_png(transposed(names=NameStyle.ENGLISH, repeat=3), Path(qt_messages.tmp) / "x.png")
+    assert [m for m in qt_messages.items if "svg" in m.lower()] == []
 
 
 def test_part_name_is_not_printed():

@@ -8,6 +8,8 @@ deleted. homr runs on the CPU with title detection, cache and debug output disab
 
 from __future__ import annotations
 
+import contextlib
+import io
 import tempfile
 from pathlib import Path
 
@@ -42,8 +44,12 @@ def recognize(source: Path, crop: tuple[int, int, int, int] | None = None) -> st
     onnxruntime.set_default_logger_severity(3)
     with tempfile.TemporaryDirectory(prefix="sheet-transposer-") as work:
         image = prepare_image(source, Path(work), crop)
+        # homr reports progress (incl. temporary paths and all recognized notes) on
+        # stdout/stderr; keep that out of the user's terminal.
+        quiet = io.StringIO()
         try:
-            result = process_image(str(image), _CONFIG, XmlGeneratorArguments())
+            with contextlib.redirect_stdout(quiet), contextlib.redirect_stderr(quiet):
+                result = process_image(str(image), _CONFIG, XmlGeneratorArguments())
         except Exception as error:
             raise RecognitionError(
                 "No sheet music could be recognized in this image. "

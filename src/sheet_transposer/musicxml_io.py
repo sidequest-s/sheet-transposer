@@ -20,7 +20,9 @@ from .transpose import (
     Pitch,
     Spelling,
     is_out_of_range,
+    limit_key,
     note_name,
+    simplest_spelling,
     suggest_octave,
     transpose_key,
     transpose_pitch,
@@ -28,6 +30,15 @@ from .transpose import (
 
 OUT_OF_RANGE_COLOR = "#FF0000"
 _IMGPOS = re.compile(r"imgpos:\s*(-?\d+)\s*,\s*(-?\d+)")
+_SHARP_ORDER = "FCGDAEB"
+_ACCIDENTAL_NAMES = {-2: "flat-flat", -1: "flat", 0: "natural", 1: "sharp", 2: "double-sharp"}
+_BEAMABLE = {"eighth", "16th", "32nd", "64th"}
+# Child order of <note> required by the MusicXML schema.
+_NOTE_ORDER = [
+    "grace", "chord", "pitch", "unpitched", "rest", "cue", "duration", "tie", "instrument",
+    "voice", "type", "dot", "accidental", "time-modification", "stem", "notehead",
+    "notehead-text", "staff", "beam", "notations", "lyric", "play", "listen",
+]  # fmt: skip
 
 
 class MusicXmlError(ValueError):
@@ -37,6 +48,25 @@ class MusicXmlError(ValueError):
 class NameStyle(Enum):
     ENGLISH = "en"
     GERMAN = "de"
+
+
+class KeyMode(Enum):
+    """How the key signature of the result is chosen."""
+
+    FEWER = "fewer"  # transposed key, fewer accidentals
+    SHARPS = "sharps"  # transposed key, sharps preferred
+    FLATS = "flats"  # transposed key, flats preferred
+    MAX2 = "max2"  # at most 2 sharps/flats in the key signature
+    MAX1 = "max1"  # at most 1
+    NONE = "none"  # no key signature, accidentals in front of the notes
+
+    @property
+    def spelling(self) -> Spelling:
+        return {KeyMode.SHARPS: Spelling.SHARPS, KeyMode.FLATS: Spelling.FLATS}.get(self, Spelling.FEWER)
+
+    @property
+    def max_signature(self) -> int | None:
+        return {KeyMode.MAX2: 2, KeyMode.MAX1: 1, KeyMode.NONE: 0}.get(self)
 
 
 @dataclass(frozen=True)
@@ -285,24 +315,37 @@ def transpose_score(
     line: ET.Element,
     semitones: int,
     octave_shift: int,
-    spelling: Spelling = Spelling.FEWER,
+    key: KeyMode | Spelling = KeyMode.FEWER,
     names: NameStyle | None = None,
+    first_measure: int = 1,
 ) -> ET.Element:
     """Transpose an extracted single-staff score; result is in treble clef.
 
-    Notes outside the Bb trumpet range are colored red. With `names`, each note
-    (except tie continuations) gets its name as text above it.
+    The key signature follows `key` (transposed key, or a limited number of
+    accidentals). Accidentals in front of notes and beams are (re)written, notes
+    outside the Bb trumpet range are colored red, and with `names` each note (except
+    tie continuations) gets its name above it. Bars are numbered from `first_measure`.
     """
+    mode = KeyMode(key.value) if isinstance(key, Spelling) else key
     out = copy.deepcopy(line)
-    from_fifths, to_fifths, clef_octaves = 0, transpose_key(0, semitones, spelling), 0
-    for measure in out.iter("measure"):
+    from_fifths, clef_octaves = 0, 0
+    real_fifths = transpose_key(0, semitones, mode.spelling)
+    shown_fifths = _shown_key(real_fifths, mode)
+    divisions, beats, beat_type = 1, 4, 4
+    for number, measure in enumerate(out.iter("measure"), start=first_measure):
+        measure.set("number", str(number))
+        written: dict[tuple[str, int], int] = {}  # accidentals in force in this measure
         for child in list(measure):
             if child.tag == "attributes":
-                key = child.find("key/fifths")
-                if key is not None:
-                    from_fifths = int(key.text)
-                    to_fifths = transpose_key(from_fifths, semitones, spelling)
-                    key.text = str(to_fifths)
+                divisions = int(child.findtext("divisions") or divisions)
+                beats = int(child.findtext("time/beats") or beats)
+                beat_type = int(child.findtext("time/beat-type") or beat_type)
+                key_element = child.find("key/fifths")
+                if key_element is not None:
+                    from_fifths = int(key_element.text)
+                    real_fifths = transpose_key(from_fifths, semitones, mode.spelling)
+                    shown_fifths = _shown_key(real_fifths, mode)
+                    key_element.text = str(shown_fifths)
                 clef = child.find("clef")
                 if clef is not None:
                     clef_octaves = int(clef.findtext("clef-octave-change") or 0)
@@ -311,15 +354,19 @@ def transpose_score(
                     ET.SubElement(clef, "sign").text = "G"
                     ET.SubElement(clef, "line").text = "2"
             elif child.tag == "note":
-                for accidental in child.findall("accidental"):
-                    child.remove(accidental)
+                for element in child.findall("accidental") + child.findall("beam"):
+                    child.remove(element)
                 source = _read_pitch(child)
                 if source is None:
                     continue
                 result = transpose_pitch(
-                    source.shifted_octaves(clef_octaves), semitones, from_fifths, to_fifths
+                    source.shifted_octaves(clef_octaves), semitones, from_fifths, real_fifths
                 ).shifted_octaves(octave_shift)
+                if mode.max_signature is not None:
+                    prefer_sharps = shown_fifths > 0 or (shown_fifths == 0 and real_fifths >= 0)
+                    result = simplest_spelling(result, prefer_sharps)
                 _write_pitch(child, result)
+                _write_accidental(child, result, shown_fifths, written)
                 if is_out_of_range(result):
                     child.set("color", OUT_OF_RANGE_COLOR)
                 if names is not None and not _is_tie_continuation(child):
@@ -328,7 +375,82 @@ def transpose_score(
                     ET.SubElement(lyric, "text").text = note_name(
                         result, german=names is NameStyle.GERMAN
                     )
+        _add_beams(measure, _beat_length(divisions, beats, beat_type))
+        for note in measure.findall("note"):
+            _sort_note_children(note)
     return out
+
+
+def _shown_key(real_fifths: int, mode: KeyMode) -> int:
+    if mode.max_signature is None:
+        return real_fifths
+    return limit_key(real_fifths, mode.max_signature)
+
+
+def _key_alter(step: str, fifths: int) -> int:
+    """Alteration the key signature gives to `step`."""
+    if fifths > 0:
+        return 1 if step in _SHARP_ORDER[:fifths] else 0
+    if fifths < 0:
+        return -1 if step in _SHARP_ORDER[::-1][:-fifths] else 0
+    return 0
+
+
+def _write_accidental(
+    note: ET.Element, pitch: Pitch, fifths: int, written: dict[tuple[str, int], int]
+) -> None:
+    """Add <accidental> where the pitch differs from what the key and earlier
+    accidentals in this measure imply. Tie continuations never get one."""
+    if _is_tie_continuation(note):
+        return
+    expected = written.get((pitch.step, pitch.octave), _key_alter(pitch.step, fifths))
+    if pitch.alter != expected:
+        ET.SubElement(note, "accidental").text = _ACCIDENTAL_NAMES[pitch.alter]
+        written[(pitch.step, pitch.octave)] = pitch.alter
+
+
+def _beat_length(divisions: int, beats: int, beat_type: int) -> int:
+    length = divisions * 4 // beat_type
+    if beat_type == 8 and beats % 3 == 0 and beats > 3:  # compound time: dotted quarter
+        length *= 3
+    return max(length, 1)
+
+
+def _add_beams(measure: ET.Element, beat_length: int) -> None:
+    """Beam consecutive eighths (and shorter) that fall into the same beat."""
+    groups: list[list[ET.Element]] = []
+    onset, current_beat = 0, None
+    for note in measure.findall("note"):
+        duration = int(note.findtext("duration") or 0)
+        beamable = note.find("rest") is None and note.findtext("type") in _BEAMABLE
+        beat = onset // beat_length
+        if beamable and groups and current_beat == beat and groups[-1] is not None:
+            groups[-1].append(note)
+        elif beamable:
+            groups.append([note])
+            current_beat = beat
+        else:
+            groups.append(None)
+            current_beat = None
+        onset += duration
+    for group in groups:
+        if group is None or len(group) < 2:
+            continue
+        for index, note in enumerate(group):
+            role = "begin" if index == 0 else "end" if index == len(group) - 1 else "continue"
+            ET.SubElement(note, "beam", number="1").text = role
+
+
+def _sort_note_children(note: ET.Element) -> None:
+    def rank(child: ET.Element) -> int:
+        if child.tag in _NOTE_ORDER:
+            return _NOTE_ORDER.index(child.tag)
+        return len(_NOTE_ORDER)
+
+    children = sorted(note, key=rank)
+    for child in list(note):
+        note.remove(child)
+    note.extend(children)
 
 
 def written_pitches(root: ET.Element) -> list[Pitch]:

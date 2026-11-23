@@ -1,7 +1,7 @@
 """Command line interface.
 
     sheet-transposer INPUT.png OUTPUT.png [--semitones 2] [--octave auto] [--staff N]
-                     [--spelling fewer|sharps|flats] [--names en|de]
+                     [--key fewer|sharps|flats|max2|max1|none] [--first-bar N] [--names en|de]
                      [--pdf] [--musicxml] [--crop L,T,R,B] [--force]
     sheet-transposer INPUT.png --list-staves
 
@@ -18,6 +18,7 @@ from pathlib import Path
 from .image_input import InputImageError
 from .models import ModelError, verify_models
 from .musicxml_io import (
+    KeyMode,
     NameStyle,
     extract_staff,
     list_staves,
@@ -28,7 +29,7 @@ from .musicxml_io import (
 )
 from .omr import RecognitionError, recognize
 from .render import render_pdf, render_png
-from .transpose import DEFAULT_SEMITONES, Spelling
+from .transpose import DEFAULT_SEMITONES
 
 
 def _semitones(value: str) -> int:
@@ -55,7 +56,13 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--semitones", type=_semitones, default=DEFAULT_SEMITONES)
     parser.add_argument("--octave", choices=["auto", "-1", "0", "1"], default="auto")
     parser.add_argument("--staff", type=int, help="staff number from --list-staves")
-    parser.add_argument("--spelling", choices=[s.value for s in Spelling], default="fewer")
+    parser.add_argument(
+        "--key",
+        choices=[m.value for m in KeyMode],
+        default="fewer",
+        help="key signature: transposed key (fewer/sharps/flats) or at most 2/1/0 accidentals",
+    )
+    parser.add_argument("--first-bar", type=int, default=1, help="number of the first bar")
     parser.add_argument("--names", choices=["en", "de"], help="print note names above the notes")
     parser.add_argument("--pdf", action="store_true", help="also write a PDF next to the PNG")
     parser.add_argument("--musicxml", action="store_true", help="also write MusicXML")
@@ -114,13 +121,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: no usable staff {args.staff or ''} (see --list-staves)", file=sys.stderr)
         return 1
 
-    spelling = Spelling(args.spelling)
+    key = KeyMode(args.key)
     line = extract_staff(score, chosen.part_id, chosen.staff)
     octave = (
-        suggest_octave_for(line, args.semitones, spelling) if args.octave == "auto" else int(args.octave)
+        suggest_octave_for(line, args.semitones, key.spelling) if args.octave == "auto" else int(args.octave)
     )
     names = {"en": NameStyle.ENGLISH, "de": NameStyle.GERMAN}.get(args.names)
-    result = to_string(transpose_score(line, args.semitones, octave, spelling, names))
+    result = to_string(
+        transpose_score(line, args.semitones, octave, key, names, first_measure=args.first_bar)
+    )
 
     for path in outputs:
         if path.suffix == ".png":

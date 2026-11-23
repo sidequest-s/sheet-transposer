@@ -76,3 +76,12 @@ def test_model_problem_stops_before_anything_else(tmp_path, monkeypatch, capsys)
 def test_semitones_out_of_range_rejected(value):
     with pytest.raises(SystemExit):
         cli.main([str(SCALE), "out.png", "--semitones", value])
+
+
+def test_key_mode_and_first_bar(tmp_path):
+    out = tmp_path / "result.png"
+    assert cli.main([str(SCALE), str(out), "--musicxml", "--key", "none", "--first-bar", "9"]) == 0
+    score = parse_musicxml((tmp_path / "result.musicxml").read_text(encoding="utf-8"))
+    assert score.findtext(".//key/fifths") == "0"
+    assert score.find(".//measure").get("number") == "9"
+    assert score.find(".//accidental") is not None

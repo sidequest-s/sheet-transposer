@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from sheet_transposer.app import MainWindow  # noqa: E402
+from sheet_transposer.musicxml_io import KeyMode  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SCORE = (FIXTURES / "score_four_parts.musicxml").read_text(encoding="utf-8")
@@ -38,6 +39,9 @@ def test_defaults(window, tmp_path):
     assert window.semitones.count() == 23
     assert window.output_folder.text() == str(tmp_path)
     assert window.names_check.isChecked() is False
+    assert window.key_mode.currentData() is KeyMode.FEWER
+    assert window.key_mode.count() == 6
+    assert window.first_bar.value() == 1
 
 
 def test_staff_list_with_drums_greyed_out(window):
@@ -58,7 +62,7 @@ def test_preview_and_suggested_octave(window):
 
 def test_option_changes_update_the_preview(window):
     before = window.result_xml
-    window.spelling_sharps.setChecked(True)
+    window.key_mode.setCurrentIndex(window.key_mode.findData(KeyMode.SHARPS))
     assert window.result_xml != before
     assert "<fifths>7</fifths>" in window.result_xml
     window.names_check.setChecked(True)
@@ -117,3 +121,11 @@ def test_temporary_files_are_removed_on_close(qt_app, tmp_path):
     win.close()
     assert not work.exists()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["a.png"]
+
+
+def test_limited_key_signature_and_first_bar_number(window):
+    window.key_mode.setCurrentIndex(window.key_mode.findData(KeyMode.NONE))
+    assert "<fifths>0</fifths>" in window.result_xml
+    assert "<accidental>" in window.result_xml
+    window.first_bar.setValue(5)
+    assert '<measure number="5">' in window.result_xml

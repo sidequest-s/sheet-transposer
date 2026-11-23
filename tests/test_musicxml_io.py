@@ -131,21 +131,21 @@ def test_extracted_staff_has_its_own_clef_and_key(score):
 
 def test_transpose_vocal_line_for_bb_trumpet_flats(score):
     line = extract_staff(score, "P1", 1)
-    out = transpose_score(line, semitones=2, octave_shift=0, spelling=Spelling.FEWER)
+    out = transpose_score(line, semitones=2, octave_shift=0, key=Spelling.FEWER)
     assert out.findtext(".//key/fifths") == "-5"
     assert pitch_strings(out) == ["r", "Bb4", "Db5", "Db5", "C5", "Ab5", "Eb5"]
 
 
 def test_transpose_vocal_line_for_bb_trumpet_sharps(score):
     line = extract_staff(score, "P1", 1)
-    out = transpose_score(line, semitones=2, octave_shift=0, spelling=Spelling.SHARPS)
+    out = transpose_score(line, semitones=2, octave_shift=0, key=Spelling.SHARPS)
     assert out.findtext(".//key/fifths") == "7"
     assert pitch_strings(out) == ["r", "A#4", "C#5", "C#5", "B#4", "G#5", "D#5"]
 
 
 def test_transposed_output_is_treble_clef_without_octave_mark(score):
     line = extract_staff(score, "P3", 1)  # bass clef source
-    out = transpose_score(line, semitones=2, octave_shift=0, spelling=Spelling.FEWER)
+    out = transpose_score(line, semitones=2, octave_shift=0, key=Spelling.FEWER)
     clef = out.find(".//clef")
     assert (clef.findtext("sign"), clef.findtext("line")) == ("G", "2")
     assert clef.find("clef-octave-change") is None
@@ -160,13 +160,13 @@ def test_octave_clef_in_source_is_respected():
         1,
     )
     line = extract_staff(parse_musicxml(text), "P1", 1)
-    out = transpose_score(line, semitones=2, octave_shift=0, spelling=Spelling.FEWER)
+    out = transpose_score(line, semitones=2, octave_shift=0, key=Spelling.FEWER)
     assert pitch_strings(out)[1] == "Bb3"
 
 
 def test_octave_shift_and_ties_kept(score):
     line = extract_staff(score, "P1", 1)
-    out = transpose_score(line, semitones=2, octave_shift=-1, spelling=Spelling.FEWER)
+    out = transpose_score(line, semitones=2, octave_shift=-1, key=Spelling.FEWER)
     assert pitch_strings(out)[1] == "Bb3"
     ties = [t.get("type") for t in out.iter("tied")]
     assert ties == ["start", "stop"]
@@ -174,7 +174,7 @@ def test_octave_shift_and_ties_kept(score):
 
 def test_out_of_range_notes_are_red(score):
     line = extract_staff(score, "P1", 1)
-    out = transpose_score(line, semitones=2, octave_shift=1, spelling=Spelling.FEWER)
+    out = transpose_score(line, semitones=2, octave_shift=1, key=Spelling.FEWER)
     colors = [n.get("color") for n in notes_of(out) if n.find("rest") is None]
     # +1 octave: Bb5 Db6 Db6 C6 Ab6 Eb6 -> C6 is the highest playable note
     assert colors == ["#FF0000" if c else None for c in [False, True, True, False, True, True]]
@@ -183,7 +183,7 @@ def test_out_of_range_notes_are_red(score):
 def test_note_names_above_notes(score):
     line = extract_staff(score, "P1", 1)
     out = transpose_score(
-        line, semitones=2, octave_shift=0, spelling=Spelling.SHARPS, names=NameStyle.GERMAN
+        line, semitones=2, octave_shift=0, key=Spelling.SHARPS, names=NameStyle.GERMAN
     )
     names = [n.findtext("lyric/text") for n in notes_of(out)]
     assert names == [None, "Ais", "Cis", None, "C", "Gis", "Dis"]  # tied note not repeated
@@ -201,7 +201,7 @@ def test_written_pitches_and_octave_suggestion(score):
 
 def test_round_trip_output_reads_back_with_standard_pitch_order(score):
     line = extract_staff(score, "P1", 1)
-    out = transpose_score(line, semitones=2, octave_shift=0, spelling=Spelling.FEWER)
+    out = transpose_score(line, semitones=2, octave_shift=0, key=Spelling.FEWER)
     text = to_string(out)
     again = parse_musicxml(text)
     assert pitch_strings(again) == pitch_strings(out)

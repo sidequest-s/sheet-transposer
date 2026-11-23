@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QRadioButton,
+    QSpinBox,
     QSplitter,
     QVBoxLayout,
     QWidget,
@@ -48,6 +49,7 @@ from . import __version__
 from .image_input import InputImageError, prepare_image
 from .models import ModelError, verify_models
 from .musicxml_io import (
+    KeyMode,
     NameStyle,
     StaffInfo,
     extract_staff,
@@ -59,10 +61,18 @@ from .musicxml_io import (
 )
 from .omr import RecognitionError, recognize
 from .render import render_image, render_pdf
-from .transpose import DEFAULT_SEMITONES, TRANSPOSITION_LABELS, Spelling
+from .transpose import DEFAULT_SEMITONES, TRANSPOSITION_LABELS
 
 SOURCE_URL = "https://github.com/sidequest-s/sheet-transposer"
 THUMBNAIL_SIZE = QSize(420, 70)
+KEY_MODE_LABELS = {
+    KeyMode.FEWER: "Transposed key – fewer accidentals (default)",
+    KeyMode.SHARPS: "Transposed key – prefer ♯",
+    KeyMode.FLATS: "Transposed key – prefer ♭",
+    KeyMode.MAX2: "At most 2 ♯/♭ in the key signature",
+    KeyMode.MAX1: "At most 1 ♯/♭ in the key signature",
+    KeyMode.NONE: "No key signature (accidentals in the notes)",
+}
 
 
 class PixmapView(QGraphicsView):
@@ -211,17 +221,15 @@ class MainWindow(QMainWindow):
         octave_row.addStretch()
         self.octave_buttons.buttonClicked.connect(lambda _: self._update_preview())
 
-        spelling_row = QHBoxLayout()
-        self.spelling_fewer = QRadioButton("fewer accidentals")
-        self.spelling_sharps = QRadioButton("prefer ♯")
-        self.spelling_flats = QRadioButton("prefer ♭")
-        self.spelling_fewer.setChecked(True)
-        spelling_group = QButtonGroup(self)
-        for button in (self.spelling_fewer, self.spelling_sharps, self.spelling_flats):
-            spelling_group.addButton(button)
-            spelling_row.addWidget(button)
-            button.toggled.connect(self._on_option_toggled)
-        spelling_row.addStretch()
+        self.key_mode = QComboBox()
+        for mode, label in KEY_MODE_LABELS.items():
+            self.key_mode.addItem(label, mode)
+        self.key_mode.currentIndexChanged.connect(lambda _: self._update_preview())
+
+        self.first_bar = QSpinBox()
+        self.first_bar.setRange(1, 9999)
+        self.first_bar.setToolTip("Bar number of the first bar in the image, as printed in the original")
+        self.first_bar.valueChanged.connect(lambda _: self._update_preview())
 
         names_row = QHBoxLayout()
         self.names_check = QCheckBox("Note names above the notes")
@@ -260,8 +268,9 @@ class MainWindow(QMainWindow):
         form.addRow("Staff:", self.staff_list)
         form.addRow("Transpose (semitones):", self.semitones)
         form.addRow("Octave:", octave_row)
-        form.addRow("Key spelling:", spelling_row)
+        form.addRow("Key signature:", self.key_mode)
         form.addRow("", names_row)
+        form.addRow("First bar number:", self.first_bar)
         form.addRow("Output folder:", folder_row)
         form.addRow("", save_row)
         controls = QWidget()
@@ -403,15 +412,9 @@ class MainWindow(QMainWindow):
         if checked or self.sender() is self.names_check:
             self._update_preview()
 
-    def _spelling(self) -> Spelling:
-        if self.spelling_sharps.isChecked():
-            return Spelling.SHARPS
-        if self.spelling_flats.isChecked():
-            return Spelling.FLATS
-        return Spelling.FEWER
-
     def _apply_suggested_octave(self) -> None:
-        self.suggested_octave = suggest_octave_for(self.line, self.semitones.currentData(), self._spelling())
+        mode: KeyMode = self.key_mode.currentData()
+        self.suggested_octave = suggest_octave_for(self.line, self.semitones.currentData(), mode.spelling)
         for button in self.octave_buttons.buttons():
             value = button.property("octave")
             base = f"{value:+d}" if value else "0"
@@ -429,7 +432,12 @@ class MainWindow(QMainWindow):
         if self.names_check.isChecked():
             names = NameStyle.GERMAN if self.names_german.isChecked() else NameStyle.ENGLISH
         transposed = transpose_score(
-            self.line, self.semitones.currentData(), self._octave(), self._spelling(), names
+            self.line,
+            self.semitones.currentData(),
+            self._octave(),
+            self.key_mode.currentData(),
+            names,
+            first_measure=self.first_bar.value(),
         )
         self.result_xml = to_string(transposed)
         try:

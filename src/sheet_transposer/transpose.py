@@ -72,6 +72,21 @@ def transpose_key(fifths: int, semitones: int, spelling: Spelling = Spelling.FEW
     return min(candidates, key=lambda k: (abs(k), -k))
 
 
+def limit_key(fifths: int, maximum: int) -> int:
+    """The key signature with at most `maximum` sharps or flats closest to `fifths`."""
+    return max(-maximum, min(maximum, fifths))
+
+
+def simplest_spelling(pitch: Pitch, prefer_sharps: bool) -> Pitch:
+    """Same sounding pitch, written as a natural or with one sharp/flat (B# -> C, Fx -> G)."""
+    pitch_class, octave = pitch.midi % 12, pitch.midi // 12 - 1
+    if pitch_class in _WHITE_NAMES:
+        return Pitch(_WHITE_NAMES[pitch_class], 0, octave)
+    if prefer_sharps:
+        return Pitch(_WHITE_NAMES[pitch_class - 1], 1, octave)
+    return Pitch(_WHITE_NAMES[pitch_class + 1], -1, octave)
+
+
 def _tonic_step_index(fifths: int) -> int:
     return STEPS.index(FIFTHS_LETTERS[(fifths + 1) % 7])
 

@@ -13,7 +13,15 @@ from pathlib import Path
 
 import verovio
 from PySide6.QtCore import QByteArray, QMarginsF, QRectF
-from PySide6.QtGui import QColor, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter
+from PySide6.QtGui import (
+    QColor,
+    QFontDatabase,
+    QImage,
+    QPageLayout,
+    QPageSize,
+    QPainter,
+    QPdfWriter,
+)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication
 
@@ -30,6 +38,7 @@ _BASE_OPTIONS = {
     "pageMarginLeft": 100,
     "pageMarginRight": 100,
     "scale": 50,
+    "font": "Leland",  # the music font of MuseScore: slimmer note heads than Leipzig
     "header": "none",
     "footer": "none",
     "breaks": "auto",
@@ -37,6 +46,7 @@ _BASE_OPTIONS = {
 }
 
 _qt_app = None
+verovio.enableLog(verovio.LOG_OFF)
 
 
 def _ensure_qt() -> None:
@@ -49,6 +59,17 @@ def _ensure_qt() -> None:
     if QApplication.instance() is None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         _qt_app = QApplication([])
+
+
+_TEXT_FONTS = ("Arial", "Helvetica", "Liberation Sans", "DejaVu Sans")
+
+
+def _text_font() -> str:
+    """A font for note names and bar numbers that exists on this system (Windows: Arial,
+    macOS: Helvetica/Arial); avoids Qt's slow lookup of generic family names."""
+    _ensure_qt()
+    available = set(QFontDatabase.families())
+    return next((name for name in _TEXT_FONTS if name in available), "sans-serif")
 
 
 def render_svg_pages(musicxml: str, fit_height: bool = True) -> list[str]:
@@ -75,7 +96,7 @@ def qt_compatible_svg(svg: str) -> str:
         raise ValueError("unexpected SVG structure from the engraver")
     scale_x = float(outer.group(1)) / float(inner.group(2))
     scale_y = float(outer.group(2)) / float(inner.group(3))
-    attributes = inner.group(1).replace('font-family="Times, serif"', 'font-family="serif"')
+    attributes = inner.group(1).replace('font-family="Times, serif"', f'font-family="{_text_font()}"')
     group = (
         f'<g class="definition-scale"{attributes}stroke="currentColor" '
         f'transform="scale({scale_x},{scale_y})">'
@@ -91,7 +112,11 @@ def qt_compatible_svg(svg: str) -> str:
             return match.group(0)
         return match.group(0).replace('font-size="0px"', f'font-size="{size.group(1)}"', 1)
 
-    return re.sub(r'<text[^>]*font-size="0px".*?</text>', text_size, flat, flags=re.S)
+    flat = re.sub(r'<text[^>]*font-size="0px".*?</text>', text_size, flat, flags=re.S)
+    # SVG Tiny allows no <tspan> inside a <tspan>: keep only the inner one.
+    return re.sub(
+        r'<tspan[^>]*class="text"[^>]*>\s*(<tspan[^>]*>[^<]*</tspan>)\s*</tspan>', r"\1", flat
+    )
 
 
 def _renderer(svg: str) -> QSvgRenderer:
