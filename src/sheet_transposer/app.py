@@ -75,6 +75,31 @@ KEY_MODE_LABELS = {
 }
 
 
+def message_box(
+    parent: QWidget | None,
+    icon: QMessageBox.Icon,
+    title: str,
+    text: str,
+    buttons: QMessageBox.StandardButton = QMessageBox.StandardButton.Ok,
+) -> QMessageBox:
+    """A message box drawn by Qt itself. The native macOS alert (NSAlert) crashed on
+    macOS 27 while drawing its icon, so native message boxes are never used."""
+    box = QMessageBox(icon, title, text, buttons, parent)
+    box.setOption(QMessageBox.Option.DontUseNativeDialog)
+    return box
+
+
+def show_message(parent: QWidget | None, icon: QMessageBox.Icon, title: str, text: str) -> None:
+    message_box(parent, icon, title, text).exec()
+
+
+def ask(parent: QWidget | None, title: str, text: str) -> bool:
+    buttons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+    box = message_box(parent, QMessageBox.Icon.Question, title, text, buttons)
+    box.setDefaultButton(QMessageBox.StandardButton.No)
+    return box.exec() == QMessageBox.StandardButton.Yes
+
+
 class PixmapView(QGraphicsView):
     """Shows one pixmap, scaled to fit the view."""
 
@@ -305,8 +330,9 @@ class MainWindow(QMainWindow):
             verify_models()
         except ModelError as error:
             self._models_ok = False
-            QMessageBox.critical(
+            show_message(
                 self,
+                QMessageBox.Icon.Critical,
                 "Recognition unavailable",
                 f"{error}\n\nPlease download the program again from the official release page.",
             )
@@ -321,7 +347,7 @@ class MainWindow(QMainWindow):
         try:
             clean = prepare_image(path, display_dir)
         except InputImageError as error:
-            QMessageBox.warning(self, "Cannot open image", str(error))
+            show_message(self, QMessageBox.Icon.Warning, "Cannot open image", str(error))
             return
         self.source, self.clean_image = path, clean
         self.image_view.set_pixmap(QPixmap(str(clean)))
@@ -359,7 +385,7 @@ class MainWindow(QMainWindow):
 
     def _recognition_failed(self, message: str) -> None:
         self.statusBar().clearMessage()
-        QMessageBox.warning(self, "Recognition failed", message)
+        show_message(self, QMessageBox.Icon.Warning, "Recognition failed", message)
 
     def apply_recognition(self, musicxml: str) -> None:
         self.score = parse_musicxml(musicxml)
@@ -465,10 +491,8 @@ class MainWindow(QMainWindow):
             targets.append(folder / f"{stem}.musicxml")
         existing = [t.name for t in targets if t.exists()]
         if existing:
-            answer = QMessageBox.question(
-                self, "Overwrite?", "These files already exist:\n" + "\n".join(existing) + "\n\nOverwrite them?"
-            )
-            if answer != QMessageBox.StandardButton.Yes:
+            question = "These files already exist:\n" + "\n".join(existing) + "\n\nOverwrite them?"
+            if not ask(self, "Overwrite?", question):
                 return
         try:
             for target in targets:
@@ -479,13 +503,14 @@ class MainWindow(QMainWindow):
                 else:
                     target.write_text(self.result_xml, encoding="utf-8")
         except OSError as error:
-            QMessageBox.warning(self, "Saving failed", str(error))
+            show_message(self, QMessageBox.Icon.Warning, "Saving failed", str(error))
             return
         self.statusBar().showMessage("Saved: " + ", ".join(t.name for t in targets))
 
     def _about(self) -> None:
-        QMessageBox.about(
+        show_message(
             self,
+            QMessageBox.Icon.Information,
             "About Sheet Transposer",
             f"Sheet Transposer {__version__}<br>"
             "Works offline. No data leaves this computer.<br><br>"

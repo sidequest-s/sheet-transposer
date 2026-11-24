@@ -10,7 +10,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
-from sheet_transposer.app import MainWindow  # noqa: E402
+from sheet_transposer import app as app_module  # noqa: E402
+from sheet_transposer.app import MainWindow, message_box  # noqa: E402
 from sheet_transposer.musicxml_io import KeyMode  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -91,17 +92,17 @@ def test_save_asks_before_overwriting(window, tmp_path, monkeypatch):
     window.set_output_folder(out)
     target = out / "my screenshot_transposed_+2.png"
     target.write_bytes(b"keep me")
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+    monkeypatch.setattr(app_module, "ask", lambda *a, **k: False)
     window.save()
     assert target.read_bytes() == b"keep me"
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(app_module, "ask", lambda *a, **k: True)
     window.save()
     assert target.read_bytes().startswith(b"\x89PNG")
 
 
 def test_unsupported_image_shows_message(qt_app, tmp_path, monkeypatch):
     shown = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a[2]))
+    monkeypatch.setattr(app_module, "show_message", lambda *a, **k: shown.append(a[3]))
     bad = tmp_path / "scan.bmp"
     bad.write_bytes(b"BM" + b"\0" * 64)
     win = MainWindow()
@@ -129,3 +130,15 @@ def test_limited_key_signature_and_first_bar_number(window):
     assert "<accidental>" in window.result_xml
     window.first_bar.setValue(5)
     assert '<measure number="5">' in window.result_xml
+
+
+def test_message_boxes_never_use_the_native_macos_dialog(qt_app):
+    # Native NSAlert crashed on macOS 27 (CoreUI exception while drawing the icon).
+    box = message_box(None, QMessageBox.Icon.Warning, "Title", "Text")
+    assert box.testOption(QMessageBox.Option.DontUseNativeDialog)
+
+
+def test_window_code_has_no_static_message_box_calls():
+    source = Path(app_module.__file__).read_text(encoding="utf-8")
+    for call in ("question(", "warning(", "critical(", "information(", "about("):
+        assert f"QMessageBox.{call}" not in source
