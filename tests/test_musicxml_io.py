@@ -239,3 +239,54 @@ def test_compact_layout_is_the_default_and_drops_the_breaks(score):
 
 def test_layout_values_are_the_cli_words():
     assert [layout.value for layout in Layout] == ["compact", "original"]
+
+
+# --- repeat signs and endings as homr writes them ----------------------------
+
+TWO_BARS = """<score-partwise version="4.0"><part-list><score-part id="P1"><part-name/></score-part></part-list>
+<part id="P1">
+<measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key>
+<time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+{first}<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type><voice>1</voice><staff>1</staff></note>{first_end}</measure>
+<measure number="2">{second}<note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><type>whole</type><voice>1</voice><staff>1</staff></note>{second_end}</measure>
+</part></score-partwise>"""
+
+
+def two_bars(first="", first_end="", second="", second_end=""):
+    return parse_musicxml(TWO_BARS.format(first=first, first_end=first_end, second=second, second_end=second_end))
+
+
+def barlines(line):
+    return [
+        (m.get("number"), b.get("location"), [c.tag + ":" + (c.get("direction") or c.get("type") or "") for c in b])
+        for m in line.findall("./part/measure")
+        for b in m.findall("barline")
+    ]
+
+
+def test_forward_repeat_written_on_the_right_is_moved_to_the_left():
+    # homr puts the start-of-repeat sign on the right barline of the bar after it
+    root = two_bars(second='<barline location="right"><repeat direction="forward"/></barline>')
+    line = extract_staff(root, "P1", 1)
+    assert barlines(line) == [("2", "left", ["repeat:forward"])]
+
+
+def test_backward_repeat_stays_on_the_right_and_a_left_one_moves_right():
+    root = two_bars(second_end='<barline location="right"><repeat direction="backward"/></barline>')
+    assert barlines(extract_staff(root, "P1", 1)) == [("2", "right", ["repeat:backward"])]
+    root = two_bars(first='<barline location="left"><repeat direction="backward"/></barline>')
+    assert barlines(extract_staff(root, "P1", 1)) == [("1", "right", ["repeat:backward"])]
+
+
+def test_ending_that_is_never_closed_is_dropped():
+    root = two_bars(first='<barline location="left"><ending type="start" number="1"/></barline>')
+    assert barlines(extract_staff(root, "P1", 1)) == []
+
+
+def test_closed_ending_is_kept():
+    root = two_bars(
+        first='<barline location="left"><ending type="start" number="1"/></barline>',
+        second_end='<barline location="right"><ending type="stop" number="1"/></barline>',
+    )
+    kinds = [b[2][0] for b in barlines(extract_staff(root, "P1", 1))]
+    assert kinds == ["ending:start", "ending:stop"]

@@ -282,7 +282,46 @@ def extract_staff(root: ET.Element, part_id: str, staff: int) -> ET.Element:
                 _flush(new_measure, groups)
                 new_measure.append(copy.deepcopy(child))
         _flush(new_measure, groups)
+    _normalise_barlines(new_part)
     return out
+
+
+def _normalise_barlines(part: ET.Element) -> None:
+    """Repair what the recogniser gets wrong about repeat signs and endings.
+
+    homr writes a start-of-repeat sign on the *right* barline of the bar after it; it belongs
+    on the left. An end-of-repeat sign belongs on the right. Volta brackets (endings) that are
+    never closed are dropped. Left barlines go in front of the bar's content, right ones at its end.
+    """
+    for measure in part.findall("measure"):
+        for barline in measure.findall("barline"):
+            repeat = barline.find("repeat")
+            if repeat is not None:
+                barline.set("location", "left" if repeat.get("direction") == "forward" else "right")
+    open_endings: dict[str, ET.Element] = {}
+    for measure in part.findall("measure"):
+        for barline in measure.findall("barline"):
+            for ending in barline.findall("ending"):
+                number = ending.get("number", "1")
+                if ending.get("type") == "start":
+                    open_endings[number] = barline
+                else:
+                    open_endings.pop(number, None)
+    for number, barline in open_endings.items():
+        for ending in barline.findall("ending"):
+            if ending.get("number", "1") == number and ending.get("type") == "start":
+                barline.remove(ending)
+    for measure in part.findall("measure"):
+        for barline in measure.findall("barline"):
+            if len(barline) == 0:
+                measure.remove(barline)
+                continue
+            measure.remove(barline)
+            if barline.get("location") == "left":
+                position = 1 if measure.find("print") is not None else 0
+                measure.insert(position, barline)
+            else:
+                measure.append(barline)
 
 
 def _flush(measure: ET.Element, groups: list[list[ET.Element]]) -> None:
