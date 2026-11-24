@@ -7,8 +7,11 @@ sizes set on an inner <tspan>); the result is checked by tests/test_render.py.
 
 from __future__ import annotations
 
+import locale
 import os
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import verovio
@@ -72,17 +75,34 @@ def _text_font() -> str:
     return next((name for name in _TEXT_FONTS if name in available), "sans-serif")
 
 
+@contextmanager
+def _c_number_format() -> Iterator[None]:
+    """Make the engraver write numbers with a decimal point.
+
+    Qt adopts the system locale for the whole process. Under a German or French locale the
+    engraver (C++) then writes `scale(0,72, 0,72)`, which Qt's SVG renderer ignores: every
+    music symbol came out 1.4 times too large, so note heads looked far too fat.
+    """
+    previous = locale.setlocale(locale.LC_NUMERIC)
+    locale.setlocale(locale.LC_NUMERIC, "C")
+    try:
+        yield
+    finally:
+        locale.setlocale(locale.LC_NUMERIC, previous)
+
+
 def render_svg_pages(musicxml: str, fit_height: bool = True) -> list[str]:
     """Engrave the score; one SVG string per page. `fit_height` trims each page to its content."""
     root = parse_musicxml(musicxml)
     for name in root.iter("part-name"):
         name.text = ""
-    toolkit = verovio.toolkit(False)
-    toolkit.setResourcePath(str(Path(verovio.__file__).parent / "data"))
-    toolkit.setOptions({**_BASE_OPTIONS, "adjustPageHeight": fit_height})
-    if not toolkit.loadData(to_string(root)) or toolkit.getPageCount() == 0:
-        raise ValueError("The score could not be engraved.")
-    pages = [toolkit.renderToSVG(page) for page in range(1, toolkit.getPageCount() + 1)]
+    with _c_number_format():
+        toolkit = verovio.toolkit(False)
+        toolkit.setResourcePath(str(Path(verovio.__file__).parent / "data"))
+        toolkit.setOptions({**_BASE_OPTIONS, "adjustPageHeight": fit_height})
+        if not toolkit.loadData(to_string(root)) or toolkit.getPageCount() == 0:
+            raise ValueError("The score could not be engraved.")
+        pages = [toolkit.renderToSVG(page) for page in range(1, toolkit.getPageCount() + 1)]
     if not any("class=\"note" in page for page in pages):
         raise ValueError("The score contains no notes.")
     return pages

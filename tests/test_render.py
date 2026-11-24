@@ -1,6 +1,7 @@
 """Tests for rendering MusicXML to PNG and PDF (Verovio -> SVG -> Qt)."""
 
 import copy
+import locale
 import re
 from pathlib import Path
 
@@ -14,7 +15,13 @@ from sheet_transposer.musicxml_io import (
     to_string,
     transpose_score,
 )
-from sheet_transposer.render import qt_compatible_svg, render_pdf, render_png, render_svg_pages
+from sheet_transposer.render import (
+    _ensure_qt,
+    qt_compatible_svg,
+    render_pdf,
+    render_png,
+    render_svg_pages,
+)
 from sheet_transposer.transpose import Spelling
 
 FIXTURE = Path(__file__).parent / "fixtures" / "score_four_parts.musicxml"
@@ -31,6 +38,24 @@ def qt_messages(tmp_path):
     previous = qInstallMessageHandler(lambda mode, context, message: collected.items.append(message))
     yield collected
     qInstallMessageHandler(previous)
+
+
+@pytest.fixture
+def comma_decimal_locale():
+    """A locale that writes 0,72 instead of 0.72, set after Qt started (as a German Mac or
+    Windows has it: Qt adopts the system locale for the whole process)."""
+    _ensure_qt()
+    previous = locale.setlocale(locale.LC_NUMERIC)
+    for name in ("de_DE.UTF-8", "de_DE", "German_Germany.1252", "fr_FR.UTF-8", "fr_FR"):
+        try:
+            locale.setlocale(locale.LC_NUMERIC, name)
+            break
+        except locale.Error:
+            continue
+    else:
+        pytest.skip("no locale with a decimal comma is installed")
+    yield
+    locale.setlocale(locale.LC_NUMERIC, previous)
 
 
 def transposed(octave_shift=0, names=None, repeat=1) -> str:
@@ -71,6 +96,33 @@ def test_svg_is_made_qt_compatible():
 def test_qt_reports_no_svg_problems(qt_messages):
     render_png(transposed(names=NameStyle.ENGLISH, repeat=3), Path(qt_messages.tmp) / "x.png")
     assert [m for m in qt_messages.items if "svg" in m.lower()] == []
+
+
+def test_engraving_ignores_a_decimal_comma_locale(comma_decimal_locale):
+    """Under a German locale the engraver once wrote scale(0,72, 0,72); Qt ignored it and drew
+    every music symbol 1.4 times too large ('note heads far too fat')."""
+    svg = render_svg_pages(transposed())[0]
+    assert re.search(r"scale\(0\.72, 0\.72\)", svg)
+    assert not re.search(r"\d,\d", " ".join(re.findall(r'transform="[^"]*"', svg)))
+
+
+def test_png_is_identical_under_a_decimal_comma_locale(tmp_path):
+    plain = render_png(transposed(), tmp_path / "plain.png")
+    plain_bytes = plain.read_bytes()
+    locale_before = locale.setlocale(locale.LC_NUMERIC)
+    try:
+        for name in ("de_DE.UTF-8", "de_DE", "German_Germany.1252", "fr_FR.UTF-8", "fr_FR"):
+            try:
+                locale.setlocale(locale.LC_NUMERIC, name)
+                break
+            except locale.Error:
+                continue
+        else:
+            pytest.skip("no locale with a decimal comma is installed")
+        other = render_png(transposed(), tmp_path / "comma.png")
+    finally:
+        locale.setlocale(locale.LC_NUMERIC, locale_before)
+    assert other.read_bytes() == plain_bytes
 
 
 def test_part_name_is_not_printed():
