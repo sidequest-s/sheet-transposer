@@ -152,3 +152,47 @@ def test_line_layout_switch_changes_the_preview_and_the_saved_xml(window):
     assert '<print new-system="yes"' in window.result_xml
     window.layout_mode.setCurrentIndex(window.layout_mode.findData(Layout.COMPACT))
     assert "<print" not in window.result_xml
+
+
+def test_failed_png_write_is_reported_not_called_saved(window, tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    out.mkdir()
+    window.set_output_folder(out)
+    (out / "my screenshot_transposed_+2.png").mkdir()  # a directory: the file cannot be written
+    monkeypatch.setattr(app_module, "ask", lambda *a, **k: True)
+    shown = []
+    monkeypatch.setattr(app_module, "show_message", lambda parent, icon, title, text: shown.append((title, text)))
+    window.save()
+    assert shown and shown[0][0] == "Saving failed"
+    assert "my screenshot_transposed_+2.png" in shown[0][1]
+    assert "Saved" not in window.statusBar().currentMessage()
+
+
+def test_save_names_the_folder_in_the_question_and_in_the_status(window, tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    out.mkdir()
+    window.set_output_folder(out)
+    asked = []
+    monkeypatch.setattr(app_module, "ask", lambda parent, title, text, **k: asked.append(text) or True)
+    window.save()  # nothing there yet: no question
+    assert asked == []
+    assert str(out) in window.statusBar().currentMessage()
+    window.save()  # now the files exist
+    assert str(out) in asked[0]
+
+
+def test_overwrite_question_uses_clear_button_labels(qt_app):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QMessageBox
+
+    labels = []
+
+    def click_overwrite():
+        for widget in QApplication.topLevelWidgets():
+            if isinstance(widget, QMessageBox) and widget.isVisible():
+                labels.extend(b.text().replace("&", "") for b in widget.buttons())
+                widget.button(QMessageBox.StandardButton.Yes).click()
+
+    QTimer.singleShot(300, click_overwrite)
+    assert app_module.ask(None, "Overwrite?", "x", yes="Overwrite", no="Cancel") is True
+    assert labels == ["Overwrite", "Cancel"]

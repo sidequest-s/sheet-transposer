@@ -98,9 +98,11 @@ def show_message(parent: QWidget | None, icon: QMessageBox.Icon, title: str, tex
     message_box(parent, icon, title, text).exec()
 
 
-def ask(parent: QWidget | None, title: str, text: str) -> bool:
+def ask(parent: QWidget | None, title: str, text: str, yes: str = "Yes", no: str = "No") -> bool:
     buttons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
     box = message_box(parent, QMessageBox.Icon.Question, title, text, buttons)
+    box.button(QMessageBox.StandardButton.Yes).setText(yes)
+    box.button(QMessageBox.StandardButton.No).setText(no)
     box.setDefaultButton(QMessageBox.StandardButton.No)
     return box.exec() == QMessageBox.StandardButton.Yes
 
@@ -503,13 +505,16 @@ class MainWindow(QMainWindow):
             targets.append(folder / f"{stem}.musicxml")
         existing = [t.name for t in targets if t.exists()]
         if existing:
-            question = "These files already exist:\n" + "\n".join(existing) + "\n\nOverwrite them?"
-            if not ask(self, "Overwrite?", question):
+            question = (
+                f"These files already exist in\n{folder}\n\n" + "\n".join(existing) + "\n\nOverwrite them?"
+            )
+            if not ask(self, "Overwrite?", question, yes="Overwrite", no="Cancel"):
                 return
         try:
             for target in targets:
                 if target.suffix == ".png":
-                    self.result_view.pixmap().save(str(target), "PNG")
+                    if not self.result_view.pixmap().save(str(target), "PNG"):
+                        raise OSError(f"could not write {target}")
                 elif target.suffix == ".pdf":
                     render_pdf(self.result_xml, target)
                 else:
@@ -517,7 +522,7 @@ class MainWindow(QMainWindow):
         except OSError as error:
             show_message(self, QMessageBox.Icon.Warning, "Saving failed", str(error))
             return
-        self.statusBar().showMessage("Saved: " + ", ".join(t.name for t in targets))
+        self.statusBar().showMessage(f"Saved to {folder}: " + ", ".join(t.name for t in targets))
 
     def _about(self) -> None:
         show_message(
