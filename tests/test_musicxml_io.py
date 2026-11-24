@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from sheet_transposer.musicxml_io import (
+    Layout,
     MusicXmlError,
     NameStyle,
     extract_staff,
@@ -208,3 +209,33 @@ def test_round_trip_output_reads_back_with_standard_pitch_order(score):
     first_pitch = again.find(".//pitch")
     assert [c.tag for c in first_pitch] == ["step", "alter", "octave"]
     assert "imgpos" not in text  # no image coordinates in exported files
+
+
+# --- line layout (original line breaks or compact) ---------------------------
+
+
+def system_breaks(root):
+    return [m.get("number") for m in root.findall("./part/measure") if m.find("print") is not None]
+
+
+def test_extracted_line_keeps_the_original_system_breaks(score):
+    line = extract_staff(score, "P1", 1)
+    assert system_breaks(line) == ["2"]
+    assert line.find("./part/measure[2]/print").get("new-system") == "yes"
+    assert list(line.find("./part/measure[2]"))[0].tag == "print"  # schema: print comes first
+
+
+def test_original_layout_keeps_the_breaks(score):
+    line = extract_staff(score, "P1", 1)
+    result = transpose_score(line, 2, 0, layout=Layout.ORIGINAL)
+    assert system_breaks(result) == ["2"]
+
+
+def test_compact_layout_is_the_default_and_drops_the_breaks(score):
+    line = extract_staff(score, "P1", 1)
+    assert system_breaks(transpose_score(line, 2, 0)) == []
+    assert system_breaks(transpose_score(line, 2, 0, layout=Layout.COMPACT)) == []
+
+
+def test_layout_values_are_the_cli_words():
+    assert [layout.value for layout in Layout] == ["compact", "original"]

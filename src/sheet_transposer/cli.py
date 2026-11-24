@@ -2,6 +2,7 @@
 
     sheet-transposer INPUT.png OUTPUT.png [--semitones 2] [--octave auto] [--staff N]
                      [--key fewer|sharps|flats|max2|max1|none] [--first-bar N] [--names en|de]
+                     [--layout compact|original]
                      [--pdf] [--musicxml] [--crop L,T,R,B] [--force]
     sheet-transposer INPUT.png --list-staves
 
@@ -19,6 +20,7 @@ from .image_input import InputImageError
 from .models import ModelError, verify_models
 from .musicxml_io import (
     KeyMode,
+    Layout,
     NameStyle,
     extract_staff,
     list_staves,
@@ -63,6 +65,12 @@ def _parser() -> argparse.ArgumentParser:
         help="key signature: transposed key (fewer/sharps/flats) or at most 2/1/0 accidentals",
     )
     parser.add_argument("--first-bar", type=int, default=1, help="number of the first bar")
+    parser.add_argument(
+        "--layout",
+        choices=[layout.value for layout in Layout],
+        default=Layout.COMPACT.value,
+        help="compact: as many bars per line as fit; original: the line breaks of the source image",
+    )
     parser.add_argument("--names", choices=["en", "de"], help="print note names above the notes")
     parser.add_argument("--pdf", action="store_true", help="also write a PDF next to the PNG")
     parser.add_argument("--musicxml", action="store_true", help="also write MusicXML")
@@ -128,7 +136,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     names = {"en": NameStyle.ENGLISH, "de": NameStyle.GERMAN}.get(args.names)
     result = to_string(
-        transpose_score(line, args.semitones, octave, key, names, first_measure=args.first_bar)
+        transpose_score(
+            line,
+            args.semitones,
+            octave,
+            key,
+            names,
+            first_measure=args.first_bar,
+            layout=Layout(args.layout),
+        )
     )
 
     for path in outputs:

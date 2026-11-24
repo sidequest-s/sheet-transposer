@@ -69,6 +69,13 @@ class KeyMode(Enum):
         return {KeyMode.MAX2: 2, KeyMode.MAX1: 1, KeyMode.NONE: 0}.get(self)
 
 
+class Layout(Enum):
+    """How the bars of the result are distributed over lines."""
+
+    COMPACT = "compact"  # as many bars per line as fit the page
+    ORIGINAL = "original"  # the line breaks of the source image
+
+
 @dataclass(frozen=True)
 class StaffInfo:
     index: int  # 1-based position in the score, top to bottom
@@ -268,6 +275,9 @@ def extract_staff(root: ET.Element, part_id: str, staff: int) -> ET.Element:
                     groups[-1].append(child)
                 else:
                     groups.append([child])
+            elif child.tag == "print":
+                if child.get("new-system") == "yes":  # the source's line break; layout decides later
+                    new_measure.append(ET.Element("print", {"new-system": "yes"}))
             elif child.tag == "barline":
                 _flush(new_measure, groups)
                 new_measure.append(copy.deepcopy(child))
@@ -318,6 +328,7 @@ def transpose_score(
     key: KeyMode | Spelling = KeyMode.FEWER,
     names: NameStyle | None = None,
     first_measure: int = 1,
+    layout: Layout = Layout.COMPACT,
 ) -> ET.Element:
     """Transpose an extracted single-staff score; result is in treble clef.
 
@@ -325,6 +336,7 @@ def transpose_score(
     accidentals). Accidentals in front of notes and beams are (re)written, notes
     outside the Bb trumpet range are colored red, and with `names` each note (except
     tie continuations) gets its name above it. Bars are numbered from `first_measure`.
+    With `layout` ORIGINAL the line breaks of the source are kept, otherwise dropped.
     """
     mode = KeyMode(key.value) if isinstance(key, Spelling) else key
     out = copy.deepcopy(line)
@@ -334,6 +346,9 @@ def transpose_score(
     divisions, beats, beat_type = 1, 4, 4
     for number, measure in enumerate(out.iter("measure"), start=first_measure):
         measure.set("number", str(number))
+        if layout is Layout.COMPACT:
+            for print_element in measure.findall("print"):
+                measure.remove(print_element)
         written: dict[tuple[str, int], int] = {}  # accidentals in force in this measure
         for child in list(measure):
             if child.tag == "attributes":

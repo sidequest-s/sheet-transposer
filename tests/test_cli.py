@@ -85,3 +85,18 @@ def test_key_mode_and_first_bar(tmp_path):
     assert score.findtext(".//key/fifths") == "0"
     assert score.find(".//measure").get("number") == "9"
     assert score.find(".//accidental") is not None
+
+
+def test_layout_original_keeps_the_system_breaks(tmp_path):
+    out = tmp_path / "result.png"
+    assert cli.main([str(SCALE), str(out), "--musicxml", "--layout", "original", "--force"]) == 0
+    score = parse_musicxml((tmp_path / "result.musicxml").read_text(encoding="utf-8"))
+    assert score.find(".//print") is None or score.find(".//print").get("new-system") == "yes"
+    assert cli.main([str(SCALE), str(out), "--musicxml", "--layout", "compact", "--force"]) == 0
+    score = parse_musicxml((tmp_path / "result.musicxml").read_text(encoding="utf-8"))
+    assert score.find(".//print") is None
+
+
+def test_unknown_layout_is_rejected(tmp_path):
+    with pytest.raises(SystemExit):
+        cli.main([str(SCALE), str(tmp_path / "x.png"), "--layout", "wide"])

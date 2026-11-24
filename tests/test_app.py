@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from sheet_transposer import app as app_module  # noqa: E402
 from sheet_transposer.app import MainWindow, message_box  # noqa: E402
-from sheet_transposer.musicxml_io import KeyMode  # noqa: E402
+from sheet_transposer.musicxml_io import KeyMode, Layout  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SCORE = (FIXTURES / "score_four_parts.musicxml").read_text(encoding="utf-8")
@@ -43,6 +43,8 @@ def test_defaults(window, tmp_path):
     assert window.key_mode.currentData() is KeyMode.FEWER
     assert window.key_mode.count() == 6
     assert window.first_bar.value() == 1
+    assert window.layout_mode.currentData() is Layout.COMPACT
+    assert window.layout_mode.count() == 2
 
 
 def test_staff_list_with_drums_greyed_out(window):
@@ -142,3 +144,11 @@ def test_window_code_has_no_static_message_box_calls():
     source = Path(app_module.__file__).read_text(encoding="utf-8")
     for call in ("question(", "warning(", "critical(", "information(", "about("):
         assert f"QMessageBox.{call}" not in source
+
+
+def test_line_layout_switch_changes_the_preview_and_the_saved_xml(window):
+    assert "<print" not in window.result_xml
+    window.layout_mode.setCurrentIndex(window.layout_mode.findData(Layout.ORIGINAL))
+    assert '<print new-system="yes"' in window.result_xml
+    window.layout_mode.setCurrentIndex(window.layout_mode.findData(Layout.COMPACT))
+    assert "<print" not in window.result_xml

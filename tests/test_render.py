@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 from sheet_transposer.musicxml_io import (
+    Layout,
     NameStyle,
     extract_staff,
     parse_musicxml,
@@ -58,7 +59,7 @@ def comma_decimal_locale():
     locale.setlocale(locale.LC_NUMERIC, previous)
 
 
-def transposed(octave_shift=0, names=None, repeat=1) -> str:
+def transposed(octave_shift=0, names=None, repeat=1, layout=Layout.COMPACT) -> str:
     """The fixture's vocal line, +2 semitones; `repeat` > 1 makes a long piece."""
     line = extract_staff(parse_musicxml(FIXTURE.read_text(encoding="utf-8")), "P1", 1)
     part = line.find("part")
@@ -71,7 +72,7 @@ def transposed(octave_shift=0, names=None, repeat=1) -> str:
                     clone.remove(element)
             clone.set("number", str(len(part) + 1))
             part.append(clone)
-    return to_string(transpose_score(line, 2, octave_shift, Spelling.SHARPS, names))
+    return to_string(transpose_score(line, 2, octave_shift, Spelling.SHARPS, names, layout=layout))
 
 
 def pixels(path: Path):
@@ -170,3 +171,23 @@ def test_pdf_has_one_page_per_svg_page(tmp_path):
 def test_invalid_musicxml_is_rejected(tmp_path):
     with pytest.raises(ValueError):
         render_png("<score-partwise/>", tmp_path / "x.png")
+
+
+def systems(svg: str) -> int:
+    return len(re.findall(r'class="system"', svg))
+
+
+def test_original_layout_engraves_the_encoded_line_breaks():
+    # the fixture line has two bars with a break in front of the second one
+    assert systems(render_svg_pages(transposed(layout=Layout.ORIGINAL))[0]) == 2
+
+
+def test_compact_layout_fits_the_bars_into_one_line():
+    assert systems(render_svg_pages(transposed(layout=Layout.COMPACT))[0]) == 1
+
+
+def test_bar_numbers_stay_with_the_original_layout():
+    xml = transposed(layout=Layout.ORIGINAL).replace('<measure number="1">', '<measure number="5">', 1)
+    xml = xml.replace('<measure number="2">', '<measure number="6">', 1)
+    svg = render_svg_pages(xml)[0]
+    assert ">6<" in svg  # the second system starts with its bar number

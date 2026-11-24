@@ -50,6 +50,7 @@ from .image_input import InputImageError, prepare_image
 from .models import ModelError, verify_models
 from .musicxml_io import (
     KeyMode,
+    Layout,
     NameStyle,
     StaffInfo,
     extract_staff,
@@ -72,6 +73,10 @@ KEY_MODE_LABELS = {
     KeyMode.MAX2: "At most 2 ♯/♭ in the key signature",
     KeyMode.MAX1: "At most 1 ♯/♭ in the key signature",
     KeyMode.NONE: "No key signature (accidentals in the notes)",
+}
+LAYOUT_LABELS = {
+    Layout.COMPACT: "Compact – as many bars per line as fit (default)",
+    Layout.ORIGINAL: "Keep the line breaks of the original",
 }
 
 
@@ -251,6 +256,11 @@ class MainWindow(QMainWindow):
             self.key_mode.addItem(label, mode)
         self.key_mode.currentIndexChanged.connect(lambda _: self._update_preview())
 
+        self.layout_mode = QComboBox()
+        for mode, label in LAYOUT_LABELS.items():
+            self.layout_mode.addItem(label, mode)
+        self.layout_mode.currentIndexChanged.connect(lambda _: self._update_preview())
+
         self.first_bar = QSpinBox()
         self.first_bar.setRange(1, 9999)
         self.first_bar.setToolTip("Bar number of the first bar in the image, as printed in the original")
@@ -295,6 +305,7 @@ class MainWindow(QMainWindow):
         form.addRow("Octave:", octave_row)
         form.addRow("Key signature:", self.key_mode)
         form.addRow("", names_row)
+        form.addRow("Line layout:", self.layout_mode)
         form.addRow("First bar number:", self.first_bar)
         form.addRow("Output folder:", folder_row)
         form.addRow("", save_row)
@@ -464,6 +475,7 @@ class MainWindow(QMainWindow):
             self.key_mode.currentData(),
             names,
             first_measure=self.first_bar.value(),
+            layout=self.layout_mode.currentData(),
         )
         self.result_xml = to_string(transposed)
         try:

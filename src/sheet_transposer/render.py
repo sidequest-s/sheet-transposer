@@ -99,7 +99,9 @@ def render_svg_pages(musicxml: str, fit_height: bool = True) -> list[str]:
     with _c_number_format():
         toolkit = verovio.toolkit(False)
         toolkit.setResourcePath(str(Path(verovio.__file__).parent / "data"))
-        toolkit.setOptions({**_BASE_OPTIONS, "adjustPageHeight": fit_height})
+        has_breaks = any(p.get("new-system") == "yes" for p in root.iter("print"))
+        breaks = "encoded" if has_breaks else "auto"  # encoded = the line breaks in the score
+        toolkit.setOptions({**_BASE_OPTIONS, "adjustPageHeight": fit_height, "breaks": breaks})
         if not toolkit.loadData(to_string(root)) or toolkit.getPageCount() == 0:
             raise ValueError("The score could not be engraved.")
         pages = [toolkit.renderToSVG(page) for page in range(1, toolkit.getPageCount() + 1)]
