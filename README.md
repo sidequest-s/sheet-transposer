@@ -10,9 +10,14 @@ B♭ trumpet (+2 semitones). Runs fully offline on Windows and macOS.
 2. The notes are recognized locally (optical music recognition via
    [homr](https://github.com/liebharc/homr)).
 3. Pick the staff you want (e.g. the vocal line of a full score).
-4. Choose the transposition (−11 … +11 semitones, default +2 for B♭ trumpet) and
-   the octave.
+4. Choose the instrument the sheet is written for and the instrument you want it for
+   (default: concert pitch / C instruments → B♭ trumpet, +2 semitones), the octave, the key
+   signature, note names, line layout, and optionally a title and a composer.
 5. Save the result as PNG, optionally also as PDF and MusicXML.
+
+Command line: `sheet-transposer IN.png OUT.png --source 0 --target 2 --title "Song"`
+(an instrument is given by its offset, written minus sounding pitch in semitones:
+B♭ trumpet +2, A clarinet +3, F horn +7, E♭ alto sax +9, E♭ clarinet −3, C instruments 0).
 
 ## Privacy and safety
 - No network access at runtime, no telemetry, no automatic updates.
