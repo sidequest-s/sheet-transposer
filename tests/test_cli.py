@@ -72,10 +72,11 @@ def test_model_problem_stops_before_anything_else(tmp_path, monkeypatch, capsys)
     assert not (tmp_path / "out.png").exists()
 
 
+@pytest.mark.parametrize("option", ["--source", "--target"])
 @pytest.mark.parametrize("value", ["12", "-12", "x"])
-def test_semitones_out_of_range_rejected(value):
+def test_instrument_offsets_out_of_range_rejected(option, value):
     with pytest.raises(SystemExit):
-        cli.main([str(SCALE), "out.png", "--semitones", value])
+        cli.main([str(SCALE), "out.png", option, value])
 
 
 def test_key_mode_and_first_bar(tmp_path):
@@ -100,3 +101,28 @@ def test_layout_original_keeps_the_system_breaks(tmp_path):
 def test_unknown_layout_is_rejected(tmp_path):
     with pytest.raises(SystemExit):
         cli.main([str(SCALE), str(tmp_path / "x.png"), "--layout", "wide"])
+
+
+def test_source_and_target_instrument_set_the_shift(tmp_path, capsys):
+    out = tmp_path / "result.png"
+    assert cli.main([str(SCALE), str(out), "--source", "3", "--target", "2"]) == 0  # A clarinet -> Bb
+    assert "-1 semitones" in capsys.readouterr().out
+    assert cli.main([str(SCALE), str(out), "--source", "2", "--target", "2", "--force"]) == 0
+    assert "+0 semitones" in capsys.readouterr().out
+
+
+def test_title_and_composer_options(tmp_path):
+    out = tmp_path / "result.png"
+    args = [str(SCALE), str(out), "--musicxml", "--title", "My Song", "--composer", "A. Person"]
+    assert cli.main(args) == 0
+    score = parse_musicxml((tmp_path / "result.musicxml").read_text(encoding="utf-8"))
+    assert score.findtext("work/work-title") == "My Song"
+    assert score.findtext("identification/creator") == "A. Person"
+
+
+def test_range_marking_and_auto_octave_only_for_the_bb_trumpet(tmp_path, capsys):
+    out = tmp_path / "result.png"
+    assert cli.main([str(SCALE), str(out), "--musicxml", "--target", "7"]) == 0  # F horn
+    assert "octave +0" in capsys.readouterr().out
+    score = parse_musicxml((tmp_path / "result.musicxml").read_text(encoding="utf-8"))
+    assert not any(n.get("color") for n in score.iter("note"))

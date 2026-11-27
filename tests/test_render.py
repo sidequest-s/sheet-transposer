@@ -191,3 +191,101 @@ def test_bar_numbers_stay_with_the_original_layout():
     xml = xml.replace('<measure number="2">', '<measure number="6">', 1)
     svg = render_svg_pages(xml)[0]
     assert ">6<" in svg  # the second system starts with its bar number
+
+
+def titled(**kwargs) -> str:
+    line = extract_staff(parse_musicxml(FIXTURE.read_text(encoding="utf-8")), "P1", 1)
+    return to_string(transpose_score(line, 2, 0, Spelling.SHARPS, **kwargs))
+
+
+def test_title_and_composer_are_printed_above_the_music():
+    svg = render_svg_pages(titled(title="Banana Boat", composer="Trad."))[0]
+    assert "Banana Boat" in svg and "Trad." in svg
+    plain = render_svg_pages(titled())[0]
+    assert "Banana Boat" not in plain and "Trad." not in plain
+
+
+def test_title_makes_the_picture_taller(tmp_path):
+    with_title = render_png(titled(title="Banana Boat"), tmp_path / "a.png")
+    without = render_png(titled(), tmp_path / "b.png")
+    assert pixels(with_title)[0][1] > pixels(without)[0][1]
+
+
+def test_qt_reports_no_problems_with_a_title(qt_messages):
+    render_png(titled(title="Banana Boat", composer="Trad."), Path(qt_messages.tmp) / "t.png")
+    assert [m for m in qt_messages.items if "svg" in m.lower()] == []
+    svg = qt_compatible_svg(render_svg_pages(titled(title="Banana Boat"))[0])
+    assert not re.search(r"<tspan[^>]*>\s*<tspan", svg)
+
+
+def heading_box(tmp_path, **kwargs):
+    """Width of the picture and the bounding box of the heading: the dark pixels above the music."""
+    from PIL import ImageChops
+
+    with_heading = render_png(titled(**kwargs), tmp_path / "with.png")
+    without = render_png(titled(), tmp_path / "without.png")
+    with Image.open(with_heading) as a, Image.open(without) as b:
+        shift = a.height - b.height  # the heading pushes the music down by this much
+        music_top = ImageChops.invert(b.convert("L")).getbbox()[1]
+        above_music = a.convert("L").crop((0, 0, a.width, music_top + shift - 8))
+        return a.width, ImageChops.invert(above_music).getbbox(), music_top + shift
+
+
+def test_title_is_centred_above_the_music(tmp_path):
+    width, box, _ = heading_box(tmp_path, title="Banana Boat")
+    assert box is not None
+    centre = (box[0] + box[2]) / 2
+    assert abs(centre - width / 2) < width * 0.06
+
+
+def test_composer_is_right_aligned_and_does_not_overlap_the_title(tmp_path):
+    width, box, _ = heading_box(tmp_path, composer="A. Person")
+    assert box is not None and box[0] > width / 2
+    assert width - box[2] < width * 0.1  # ends near the right margin
+    both_width, both, _ = heading_box(tmp_path, title="A very long title of a song", composer="A. Person")
+    assert both is not None
+
+
+def test_title_is_bigger_than_the_composer():
+    svg = qt_compatible_svg(render_svg_pages(titled(title="Same", composer="Same"))[0])
+    size = {
+        anchor: float(px)
+        for anchor, px in re.findall(r'<text[^>]*text-anchor="(\w+)"[^>]*font-size="([\d.]+)px"', svg)
+    }
+    assert size["middle"] > size["end"] * 1.3  # title (centred) vs composer (right)
+    assert 'font-weight="bold"' in re.search(r'<text[^>]*text-anchor="middle"[^>]*>', svg).group(0)
+
+
+def widest_gap_in_heading(tmp_path, **kwargs) -> int:
+    """Longest run of empty pixel columns between the first and last ink of the heading."""
+    from PIL import ImageChops
+
+    with_heading = render_png(titled(**kwargs), tmp_path / "w.png")
+    without = render_png(titled(), tmp_path / "wo.png")
+    with Image.open(with_heading) as a, Image.open(without) as b:
+        shift = a.height - b.height
+        music_top = ImageChops.invert(b.convert("L")).getbbox()[1]
+        band = ImageChops.invert(a.convert("L").crop((0, 0, a.width, music_top + shift - 8))).point(
+            lambda v: 255 if v > 60 else 0
+        )
+        columns = [band.crop((x, 0, x + 1, band.height)).getbbox() is not None for x in range(band.width)]
+    inked = [x for x, ink in enumerate(columns) if ink]
+    gap = best = 0
+    for ink in columns[inked[0] : inked[-1] + 1]:
+        gap = 0 if ink else gap + 1
+        best = max(best, gap)
+    return best
+
+
+def test_long_title_and_long_composer_do_not_run_into_each_other(tmp_path):
+    gap = widest_gap_in_heading(
+        tmp_path,
+        title="W" * 20,  # no spaces, so any gap between the two texts is real
+        composer="M" * 20,
+    )
+    assert gap >= 15
+
+
+def test_very_long_texts_still_fit_on_the_page(tmp_path):
+    width, box, _ = heading_box(tmp_path, title="W" * 150, composer="M" * 150)
+    assert box is not None and box[0] >= 20 and box[2] <= width - 20  # not cut off at the edges

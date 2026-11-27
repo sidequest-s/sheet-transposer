@@ -7,6 +7,7 @@ sizes set on an inner <tspan>); the result is checked by tests/test_render.py.
 
 from __future__ import annotations
 
+import html
 import locale
 import os
 import re
@@ -101,13 +102,98 @@ def render_svg_pages(musicxml: str, fit_height: bool = True) -> list[str]:
         toolkit.setResourcePath(str(Path(verovio.__file__).parent / "data"))
         has_breaks = any(p.get("new-system") == "yes" for p in root.iter("print"))
         breaks = "encoded" if has_breaks else "auto"  # encoded = the line breaks in the score
-        toolkit.setOptions({**_BASE_OPTIONS, "adjustPageHeight": fit_height, "breaks": breaks})
+        header = "auto" if root.find("credit") is not None else "none"  # title and composer
+        toolkit.setOptions(
+            {**_BASE_OPTIONS, "adjustPageHeight": fit_height, "breaks": breaks, "header": header}
+        )
         if not toolkit.loadData(to_string(root)) or toolkit.getPageCount() == 0:
             raise ValueError("The score could not be engraved.")
         pages = [toolkit.renderToSVG(page) for page in range(1, toolkit.getPageCount() + 1)]
     if not any("class=\"note" in page for page in pages):
         raise ValueError("The score contains no notes.")
     return pages
+
+
+_HEADING_TEXT = (
+    r'<text[^>]*>\s*<tspan([^>]*class="rend"[^>]*)>\s*'
+    r'<tspan font-size="([\d.]+px)">([^<]*)</tspan>\s*</tspan>\s*</text>'
+)
+
+
+PAGE_TEXT_WIDTH = 19000  # width of the area inside the page margins, in the engraver's units
+HEADING_GAP = 600  # least space between title and composer
+_NARROW, _WIDE = "ijlI.,;:!|' ", "WM"
+
+
+def _text_width(text: str, size: float, bold: bool) -> float:
+    """A cautious estimate of the width of `text` in a sans-serif font of `size`."""
+    em = 0.0
+    for ch in html.unescape(text):
+        if ch in _NARROW:
+            em += 0.3
+        elif ch in _WIDE:
+            em += 0.95
+        elif ch.isupper():
+            em += 0.72
+        else:
+            em += 0.58
+    return em * size * (1.1 if bold else 1.0)
+
+
+def _fit_heading(title: tuple[str, float] | None, composer: tuple[str, float] | None, base: float):
+    """Font sizes (title, composer) at which the texts fit the page and do not touch.
+
+    The title is centred, the composer right-aligned. Larger is preferred: the title 1.6 times
+    and the composer 0.9 times the engraver's size, both scaled down together when needed.
+    """
+    for scale in (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3):
+        for title_factor in (1.6, 1.4, 1.2, 1.0):
+            size_title = base * scale * title_factor
+            size_composer = base * scale * 0.9
+            fits = True
+            right_of_title = 0.0
+            if title:
+                half = _text_width(title[0], size_title, bold=True) / 2
+                fits = half <= PAGE_TEXT_WIDTH / 2
+                right_of_title = PAGE_TEXT_WIDTH / 2 + half
+            if fits and composer:
+                left_of_composer = PAGE_TEXT_WIDTH - _text_width(composer[0], size_composer, bold=False)
+                fits = left_of_composer >= 0 and (not title or right_of_title + HEADING_GAP <= left_of_composer)
+            if fits:
+                return size_title, size_composer
+    return base * 0.3 * 1.0, base * 0.3 * 0.9
+
+
+def _fit_headings(svg: str) -> str:
+    """Rewrite the title/composer texts for Qt: position on <text>, fitted sizes, bold title.
+
+    Qt ignores x, y and text-anchor on a <tspan>, so they move to the <text>. The engraver
+    ignores the font size of credits, so the sizes are chosen here.
+    """
+    matches = list(re.finditer(_HEADING_TEXT, svg))
+    if not matches:
+        return svg
+    entries = []
+    for match in matches:
+        placed = {
+            name: value.group(1)
+            for name in ("x", "y", "text-anchor")
+            if (value := re.search(rf'\b{name}="([^"]*)"', match.group(1)))
+        }
+        size = float(match.group(2).removesuffix("px"))
+        entries.append((match, placed, size, match.group(3)))
+    title = next(((text, size) for _, placed, size, text in entries if placed.get("text-anchor") == "middle"), None)
+    composer = next(((text, size) for _, placed, size, text in entries if placed.get("text-anchor") != "middle"), None)
+    size_title, size_composer = _fit_heading(title, composer, entries[0][2])
+    out = svg
+    for match, placed, _, text in reversed(entries):
+        is_title = placed.get("text-anchor") == "middle"
+        attributes = "".join(f' {name}="{value}"' for name, value in placed.items())
+        size = size_title if is_title else size_composer
+        weight = ' font-weight="bold"' if is_title else ""
+        element = f'<text{attributes} font-size="{size:g}px"{weight}>{text}</text>'
+        out = out[: match.start()] + element + out[match.end() :]
+    return out
 
 
 def qt_compatible_svg(svg: str) -> str:
@@ -136,9 +222,10 @@ def qt_compatible_svg(svg: str) -> str:
 
     flat = re.sub(r'<text[^>]*font-size="0px".*?</text>', text_size, flat, flags=re.S)
     # SVG Tiny allows no <tspan> inside a <tspan>: keep only the inner one.
-    return re.sub(
+    flat = re.sub(
         r'<tspan[^>]*class="text"[^>]*>\s*(<tspan[^>]*>[^<]*</tspan>)\s*</tspan>', r"\1", flat
     )
+    return _fit_headings(flat)
 
 
 def _renderer(svg: str) -> QSvgRenderer:

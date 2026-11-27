@@ -16,7 +16,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QRectF, QSize, Qt, QThread, Signal
+from PySide6.QtCore import QRect, QRectF, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QAction, QIcon, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QRadioButton,
     QSpinBox,
     QSplitter,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -62,7 +63,13 @@ from .musicxml_io import (
 )
 from .omr import RecognitionError, recognize
 from .render import render_image, render_pdf
-from .transpose import DEFAULT_SEMITONES, TRANSPOSITION_LABELS
+from .transpose import (
+    DEFAULT_SOURCE_OFFSET,
+    DEFAULT_TARGET_OFFSET,
+    TRANSPOSITION_LABELS,
+    TRUMPET_OFFSET,
+    semitones_between,
+)
 
 SOURCE_URL = "https://github.com/sidequest-s/sheet-transposer"
 THUMBNAIL_SIZE = QSize(420, 70)
@@ -74,6 +81,16 @@ KEY_MODE_LABELS = {
     KeyMode.MAX1: "At most 1 ♯/♭ in the key signature",
     KeyMode.NONE: "No key signature (accidentals in the notes)",
 }
+TEXT_DELAY_MS = 500  # wait this long after typing before the preview is redrawn
+STEPS = (
+    "Open an image (toolbar: Open image…).",
+    "Optional: drag a rectangle around the notes.",
+    "Click Recognize.",
+    "Pick the staff you want in the list.",
+    "Choose the instrument of the sheet and the one to write for.",
+    "Optional: title, composer, key, note names, line layout.",
+    "Check the preview, then click Save.",
+)
 LAYOUT_LABELS = {
     Layout.COMPACT: "Compact – as many bars per line as fit (default)",
     Layout.ORIGINAL: "Keep the line breaks of the original",
@@ -233,15 +250,26 @@ class MainWindow(QMainWindow):
         self.staff_list.setMaximumHeight(170)
         self.staff_list.currentRowChanged.connect(self._on_staff_changed)
 
-        self.semitones = QComboBox()
-        for value in range(-11, 12):
-            text = f"{value:+d}" if value else "0"
-            label = TRANSPOSITION_LABELS.get(value)
-            if label:
-                text += f"  ({label}{', default' if value == DEFAULT_SEMITONES else ''})"
-            self.semitones.addItem(text, value)
-        self.semitones.setCurrentIndex(self.semitones.findData(DEFAULT_SEMITONES))
-        self.semitones.currentIndexChanged.connect(self._on_semitones_changed)
+        self.source_instrument = self._instrument_combo(DEFAULT_SOURCE_OFFSET)
+        self.target_instrument = self._instrument_combo(DEFAULT_TARGET_OFFSET)
+        instrument_row = QHBoxLayout()
+        instrument_row.addWidget(QLabel("Sheet is for"))
+        instrument_row.addWidget(self.source_instrument, stretch=1)
+        instrument_row.addWidget(QLabel("→ write for"))
+        instrument_row.addWidget(self.target_instrument, stretch=1)
+        self.title_edit = QLineEdit()
+        self.title_edit.setPlaceholderText("optional")
+        self.composer_edit = QLineEdit()
+        self.composer_edit.setPlaceholderText("optional")
+        self._text_timer = QTimer(self)
+        self._text_timer.setSingleShot(True)
+        self._text_timer.setInterval(TEXT_DELAY_MS)
+        self._text_timer.timeout.connect(self._update_preview)
+        for edit in (self.title_edit, self.composer_edit):
+            edit.textChanged.connect(lambda _: self._text_timer.start())
+
+        self.source_instrument.currentIndexChanged.connect(self._on_semitones_changed)
+        self.target_instrument.currentIndexChanged.connect(self._on_semitones_changed)
 
         self.octave_buttons = QButtonGroup(self)
         octave_row = QHBoxLayout()
@@ -302,8 +330,11 @@ class MainWindow(QMainWindow):
         folder_row.addWidget(change)
 
         form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         form.addRow("Staff:", self.staff_list)
-        form.addRow("Transpose (semitones):", self.semitones)
+        form.addRow("Instruments:", instrument_row)
+        form.addRow("Title:", self.title_edit)
+        form.addRow("Composer:", self.composer_edit)
         form.addRow("Octave:", octave_row)
         form.addRow("Key signature:", self.key_mode)
         form.addRow("", names_row)
@@ -314,10 +345,21 @@ class MainWindow(QMainWindow):
         controls = QWidget()
         controls.setLayout(form)
 
+        self.steps_view = QTextEdit()
+        self.steps_view.setReadOnly(True)
+        self.steps_view.setFixedWidth(230)
+        self._highlight: tuple[int, ...] = ()
+        self._set_steps((1,))
+
+        main = QWidget()
+        main_layout = QVBoxLayout(main)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.addWidget(splitter, stretch=1)
+        main_layout.addWidget(controls)
         central = QWidget()
-        layout = QVBoxLayout(central)
-        layout.addWidget(splitter, stretch=1)
-        layout.addWidget(controls)
+        layout = QHBoxLayout(central)
+        layout.addWidget(main, stretch=1)
+        layout.addWidget(self._titled("How it works", self.steps_view))
         self.setCentralWidget(central)
 
         self.progress = QProgressBar()
@@ -326,6 +368,39 @@ class MainWindow(QMainWindow):
         self.progress.hide()
         self.statusBar().addPermanentWidget(self.progress)
         self.resize(1200, 860)
+
+    @staticmethod
+    def _instrument_combo(default: int) -> QComboBox:
+        """-11..+11: written minus sounding pitch of the instrument, with typical instruments named."""
+        combo = QComboBox()
+        for value in range(-11, 12):
+            text = f"{value:+d}" if value else "0"
+            label = TRANSPOSITION_LABELS.get(value)
+            if label:
+                text += f"  ({label})"
+            combo.addItem(text, value)
+        combo.setCurrentIndex(combo.findData(default))
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(14)
+        return combo
+
+    def semitones(self) -> int:
+        """The shift from the sheet's instrument to the target instrument."""
+        return semitones_between(self.source_instrument.currentData(), self.target_instrument.currentData())
+
+    def _is_trumpet(self) -> bool:
+        return self.target_instrument.currentData() == TRUMPET_OFFSET
+
+    def highlighted_steps(self) -> tuple[int, ...]:
+        return self._highlight
+
+    def _set_steps(self, current: tuple[int, ...]) -> None:
+        self._highlight = current
+        lines = [
+            f"<b>{number}. {text}</b>" if number in current else f"{number}. {text}"
+            for number, text in enumerate(STEPS, start=1)
+        ]
+        self.steps_view.setHtml("".join(f"<p style='margin:0 0 8px 0'>{line}</p>" for line in lines))
 
     @staticmethod
     def _titled(title: str, widget: QWidget) -> QWidget:
@@ -366,6 +441,7 @@ class MainWindow(QMainWindow):
         self.image_view.set_pixmap(QPixmap(str(clean)))
         self.set_output_folder(path.parent)
         self._reset_result()
+        self._set_steps((2, 3))
         self.recognize_button.setEnabled(self._models_ok)
         self.statusBar().showMessage("Optional: drag a rectangle over the notes, then click Recognize.")
 
@@ -421,6 +497,7 @@ class MainWindow(QMainWindow):
             return
         self.staff_list.setCurrentRow(first_usable)
         self._on_staff_changed(first_usable)
+        self._set_steps((4, 5, 6, 7))
         self.statusBar().showMessage("Recognized. Check the result before saving.")
 
     def _thumbnail(self, staff: StaffInfo) -> QIcon:
@@ -453,7 +530,9 @@ class MainWindow(QMainWindow):
 
     def _apply_suggested_octave(self) -> None:
         mode: KeyMode = self.key_mode.currentData()
-        self.suggested_octave = suggest_octave_for(self.line, self.semitones.currentData(), mode.spelling)
+        self.suggested_octave = (
+            suggest_octave_for(self.line, self.semitones(), mode.spelling) if self._is_trumpet() else 0
+        )
         for button in self.octave_buttons.buttons():
             value = button.property("octave")
             base = f"{value:+d}" if value else "0"
@@ -472,12 +551,15 @@ class MainWindow(QMainWindow):
             names = NameStyle.GERMAN if self.names_german.isChecked() else NameStyle.ENGLISH
         transposed = transpose_score(
             self.line,
-            self.semitones.currentData(),
+            self.semitones(),
             self._octave(),
             self.key_mode.currentData(),
             names,
             first_measure=self.first_bar.value(),
             layout=self.layout_mode.currentData(),
+            title=self.title_edit.text(),
+            composer=self.composer_edit.text(),
+            mark_range=self._is_trumpet(),
         )
         self.result_xml = to_string(transposed)
         try:
@@ -497,7 +579,7 @@ class MainWindow(QMainWindow):
         if not self.result_xml or self.source is None:
             return
         folder = Path(self.output_folder.text())
-        stem = f"{self.source.stem}_transposed_{self.semitones.currentData():+d}"
+        stem = f"{self.source.stem}_transposed_{self.semitones():+d}"
         targets = [folder / f"{stem}.png"]
         if self.pdf_check.isChecked():
             targets.append(folder / f"{stem}.pdf")

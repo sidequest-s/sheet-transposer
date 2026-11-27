@@ -1,8 +1,8 @@
 """Command line interface.
 
-    sheet-transposer INPUT.png OUTPUT.png [--semitones 2] [--octave auto] [--staff N]
+    sheet-transposer INPUT.png OUTPUT.png [--source 0] [--target 2] [--octave auto] [--staff N]
                      [--key fewer|sharps|flats|max2|max1|none] [--first-bar N] [--names en|de]
-                     [--layout compact|original]
+                     [--layout compact|original] [--title TEXT] [--composer TEXT]
                      [--pdf] [--musicxml] [--crop L,T,R,B] [--force]
     sheet-transposer INPUT.png --list-staves
 
@@ -31,10 +31,15 @@ from .musicxml_io import (
 )
 from .omr import RecognitionError, recognize
 from .render import render_pdf, render_png
-from .transpose import DEFAULT_SEMITONES
+from .transpose import (
+    DEFAULT_SOURCE_OFFSET,
+    DEFAULT_TARGET_OFFSET,
+    TRUMPET_OFFSET,
+    semitones_between,
+)
 
 
-def _semitones(value: str) -> int:
+def _offset(value: str) -> int:
     number = int(value)
     if not -11 <= number <= 11:
         raise argparse.ArgumentTypeError("must be between -11 and 11")
@@ -51,11 +56,23 @@ def _crop(value: str) -> tuple[int, int, int, int]:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="sheet-transposer",
-        description="Transpose a screenshot of sheet music (default: +2 semitones for Bb trumpet).",
+        description=(
+            "Transpose a screenshot of sheet music from the source instrument to the target "
+            "instrument (defaults: concert pitch -> Bb trumpet, +2 semitones). An instrument is given "
+            "by its offset: written minus sounding pitch in semitones (Bb trumpet +2, A clarinet +3, "
+            "F horn +7, Eb alto sax +9, Eb clarinet -3, C instruments 0)."
+        ),
     )
     parser.add_argument("input", type=Path, help="PNG or JPG image of sheet music")
     parser.add_argument("output", type=Path, nargs="?", help="PNG file to write")
-    parser.add_argument("--semitones", type=_semitones, default=DEFAULT_SEMITONES)
+    parser.add_argument(
+        "--source", type=_offset, default=DEFAULT_SOURCE_OFFSET, help="offset of the sheet's instrument"
+    )
+    parser.add_argument(
+        "--target", type=_offset, default=DEFAULT_TARGET_OFFSET, help="offset of the target instrument"
+    )
+    parser.add_argument("--title", default="", help="title printed above the music")
+    parser.add_argument("--composer", default="", help="composer printed above the music")
     parser.add_argument("--octave", choices=["auto", "-1", "0", "1"], default="auto")
     parser.add_argument("--staff", type=int, help="staff number from --list-staves")
     parser.add_argument(
@@ -131,19 +148,25 @@ def main(argv: list[str] | None = None) -> int:
 
     key = KeyMode(args.key)
     line = extract_staff(score, chosen.part_id, chosen.staff)
-    octave = (
-        suggest_octave_for(line, args.semitones, key.spelling) if args.octave == "auto" else int(args.octave)
-    )
+    semitones = semitones_between(args.source, args.target)
+    is_trumpet = args.target == TRUMPET_OFFSET  # range colouring and octave advice are for the Bb trumpet
+    if args.octave == "auto":
+        octave = suggest_octave_for(line, semitones, key.spelling) if is_trumpet else 0
+    else:
+        octave = int(args.octave)
     names = {"en": NameStyle.ENGLISH, "de": NameStyle.GERMAN}.get(args.names)
     result = to_string(
         transpose_score(
             line,
-            args.semitones,
+            semitones,
             octave,
             key,
             names,
             first_measure=args.first_bar,
             layout=Layout(args.layout),
+            title=args.title,
+            composer=args.composer,
+            mark_range=is_trumpet,
         )
     )
 
@@ -155,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             path.write_text(result, encoding="utf-8")
     print(
-        f"staff {chosen.index}, {args.semitones:+d} semitones, octave {octave:+d}: "
+        f"staff {chosen.index}, {semitones:+d} semitones, octave {octave:+d}: "
         f"saved {', '.join(p.name for p in outputs)}"
     )
     return 0

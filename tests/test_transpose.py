@@ -7,12 +7,17 @@ import pytest
 from sheet_transposer.transpose import (
     COMFORT_HIGH,
     COMFORT_LOW,
+    DEFAULT_SEMITONES,
+    DEFAULT_SOURCE_OFFSET,
+    DEFAULT_TARGET_OFFSET,
     RANGE_HIGH,
     RANGE_LOW,
     Pitch,
+    TRUMPET_OFFSET,
     Spelling,
     is_out_of_range,
     note_name,
+    semitones_between,
     suggest_octave,
     transpose_key,
     transpose_pitch,
@@ -198,3 +203,30 @@ def test_suggest_octave_tie_prefers_no_shift():
 def test_note_names(note, english, german):
     assert note_name(p(note), german=False) == english
     assert note_name(p(note), german=True) == german
+
+
+# --- source and target instrument -------------------------------------------
+
+
+def test_semitones_between_source_and_target_instrument():
+    assert semitones_between(0, 2) == 2  # concert pitch / C instruments -> Bb trumpet
+    assert semitones_between(2, 2) == 0  # same instrument: nothing to do
+    assert semitones_between(3, 2) == -1  # A clarinet sheet -> Bb trumpet
+    assert semitones_between(7, 2) == -5  # F horn sheet -> Bb trumpet
+    assert semitones_between(-3, 9) == 12  # Eb clarinet sheet -> Eb alto sax: an octave
+
+
+def test_defaults_are_concert_pitch_to_bb_trumpet():
+    assert (DEFAULT_SOURCE_OFFSET, DEFAULT_TARGET_OFFSET) == (0, 2)
+    assert TRUMPET_OFFSET == DEFAULT_TARGET_OFFSET == 2
+    assert DEFAULT_SEMITONES == 2
+
+
+def test_pitch_moves_exactly_even_when_two_instruments_are_far_apart():
+    notes = [p(n) for n in ["C4", "C#4", "Eb4", "F#4", "Bb3"]]
+    for fifths, semitones, spelling in itertools.product(range(-7, 8), range(-22, 23), Spelling):
+        to_key = transpose_key(fifths, semitones, spelling)
+        for note in notes:
+            result = transpose_pitch(note, semitones, fifths, to_key)
+            assert result.midi - note.midi == semitones
+            assert -2 <= result.alter <= 2

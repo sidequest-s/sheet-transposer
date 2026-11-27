@@ -22,7 +22,13 @@ COMFORT_LOW = 60  # C4
 COMFORT_HIGH = 79  # G5
 
 OCTAVE_CHOICES = (-1, 0, 1)
-DEFAULT_SEMITONES = 2
+
+# An instrument's offset: its written pitch minus the sounding (concert) pitch, in semitones.
+# Concert pitch / C instruments have 0, the Bb trumpet +2.
+DEFAULT_SOURCE_OFFSET = 0
+TRUMPET_OFFSET = 2
+DEFAULT_TARGET_OFFSET = TRUMPET_OFFSET
+DEFAULT_SEMITONES = DEFAULT_TARGET_OFFSET - DEFAULT_SOURCE_OFFSET
 
 # Written pitch relative to concert pitch for common transposing instruments
 # (sources: Wikipedia "Transposing instrument"; intmus.github.io "Instrumental
@@ -35,6 +41,15 @@ TRANSPOSITION_LABELS = {
     9: "Eb alto sax",
     -3: "Eb clarinet",
 }
+
+
+def semitones_between(source_offset: int, target_offset: int) -> int:
+    """Shift that turns a sheet written for the source instrument into one for the target.
+
+    The sounding pitch is written pitch - source offset, and the target writes it as
+    sounding pitch + target offset.
+    """
+    return target_offset - source_offset
 
 
 class Spelling(Enum):

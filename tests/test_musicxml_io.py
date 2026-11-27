@@ -290,3 +290,53 @@ def test_closed_ending_is_kept():
     )
     kinds = [b[2][0] for b in barlines(extract_staff(root, "P1", 1))]
     assert kinds == ["ending:start", "ending:stop"]
+
+
+# --- title and composer ------------------------------------------------------
+
+
+def credit_texts(root):
+    return {
+        c.findtext("credit-type"): c.findtext("credit-words")
+        for c in root.findall("credit")
+    }
+
+
+def test_title_and_composer_become_work_title_creator_and_credits(score):
+    line = extract_staff(score, "P1", 1)
+    out = transpose_score(line, 2, 0, title="Banana Boat", composer="Trad.")
+    assert out.findtext("work/work-title") == "Banana Boat"
+    assert out.find("identification/creator").get("type") == "composer"
+    assert out.findtext("identification/creator") == "Trad."
+    assert credit_texts(out) == {"title": "Banana Boat", "composer": "Trad."}
+    assert [c.tag for c in out][:5] == ["work", "identification", "credit", "credit", "part-list"]
+
+
+def test_no_title_and_no_composer_adds_nothing(score):
+    out = transpose_score(extract_staff(score, "P1", 1), 2, 0, title="  ", composer="")
+    assert out.find("work") is None and out.find("identification") is None
+    assert out.findall("credit") == []
+
+
+def test_only_one_of_the_two_is_fine(score):
+    out = transpose_score(extract_staff(score, "P1", 1), 2, 0, composer="J. Doe")
+    assert credit_texts(out) == {"composer": "J. Doe"}
+    assert out.find("work") is None
+
+
+def test_title_text_is_trimmed_limited_and_escaped(score):
+    line = extract_staff(score, "P1", 1)
+    out = transpose_score(line, 2, 0, title="  <Tom & Jerry>  ")
+    assert out.findtext("work/work-title") == "<Tom & Jerry>"
+    assert "&lt;Tom &amp; Jerry&gt;" in to_string(out)
+    long_title = transpose_score(line, 2, 0, title="x" * 500).findtext("work/work-title")
+    assert len(long_title) == 150
+    assert "\n" not in transpose_score(line, 2, 0, title="a\nb").findtext("work/work-title")
+
+
+def test_out_of_range_marking_can_be_switched_off(score):
+    bass = extract_staff(score, "P1", 1)
+    marked = transpose_score(bass, 2, 1)  # up an octave: top notes leave the trumpet range
+    plain = transpose_score(bass, 2, 1, mark_range=False)
+    assert any(n.get("color") for n in marked.iter("note"))
+    assert not any(n.get("color") for n in plain.iter("note"))

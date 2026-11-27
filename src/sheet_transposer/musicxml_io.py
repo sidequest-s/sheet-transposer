@@ -368,6 +368,9 @@ def transpose_score(
     names: NameStyle | None = None,
     first_measure: int = 1,
     layout: Layout = Layout.COMPACT,
+    title: str = "",
+    composer: str = "",
+    mark_range: bool = True,
 ) -> ET.Element:
     """Transpose an extracted single-staff score; result is in treble clef.
 
@@ -376,6 +379,8 @@ def transpose_score(
     outside the Bb trumpet range are colored red, and with `names` each note (except
     tie continuations) gets its name above it. Bars are numbered from `first_measure`.
     With `layout` ORIGINAL the line breaks of the source are kept, otherwise dropped.
+    A non-empty `title` / `composer` is written as the heading of the sheet. `mark_range`
+    switches the Bb trumpet range colouring off (for other target instruments).
     """
     mode = KeyMode(key.value) if isinstance(key, Spelling) else key
     out = copy.deepcopy(line)
@@ -421,7 +426,7 @@ def transpose_score(
                     result = simplest_spelling(result, prefer_sharps)
                 _write_pitch(child, result)
                 _write_accidental(child, result, shown_fifths, written)
-                if is_out_of_range(result):
+                if mark_range and is_out_of_range(result):
                     child.set("color", OUT_OF_RANGE_COLOR)
                 if names is not None and not _is_tie_continuation(child):
                     lyric = ET.SubElement(child, "lyric", number="1", placement="above")
@@ -432,7 +437,47 @@ def transpose_score(
         _add_beams(measure, _beat_length(divisions, beats, beat_type))
         for note in measure.findall("note"):
             _sort_note_children(note)
+    _add_heading(out, title, composer)
     return out
+
+
+MAX_HEADING_LENGTH = 150
+
+
+def _clean_heading(text: str) -> str:
+    """One line, trimmed, no control characters, at most MAX_HEADING_LENGTH characters."""
+    printable = "".join(ch if ch.isprintable() else " " for ch in text)
+    return " ".join(printable.split())[:MAX_HEADING_LENGTH]
+
+
+def _add_heading(score: ET.Element, title: str, composer: str) -> None:
+    """Title (centred) and composer (right) as the heading of the first page, plus metadata."""
+    title, composer = _clean_heading(title), _clean_heading(composer)
+    front: list[ET.Element] = []
+    if title:
+        work = ET.Element("work")
+        ET.SubElement(work, "work-title").text = title
+        front.append(work)
+    if composer:
+        identification = ET.Element("identification")
+        ET.SubElement(identification, "creator", type="composer").text = composer
+        front.append(identification)
+    for kind, text, justify, size in (
+        ("title", title, "center", "24"),
+        ("composer", composer, "right", "12"),
+    ):
+        if text:
+            credit = ET.Element("credit", page="1")
+            ET.SubElement(credit, "credit-type").text = kind
+            words = ET.SubElement(
+                credit,
+                "credit-words",
+                {"justify": justify, "valign": "top", "font-size": size},
+            )
+            words.text = text
+            front.append(credit)
+    for position, element in enumerate(front):
+        score.insert(position, element)
 
 
 def _shown_key(real_fifths: int, mode: KeyMode) -> int:

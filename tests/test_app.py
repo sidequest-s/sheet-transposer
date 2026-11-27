@@ -8,6 +8,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from sheet_transposer import app as app_module  # noqa: E402
@@ -24,7 +25,8 @@ def qt_app():
 
 
 @pytest.fixture
-def window(qt_app, tmp_path):
+def window(qt_app, tmp_path, monkeypatch):
+    monkeypatch.setattr(app_module, "TEXT_DELAY_MS", 0)  # redraw at once after typing
     source = tmp_path / "my screenshot.png"
     source.write_bytes((FIXTURES / "scale_d_major.png").read_bytes())
     win = MainWindow()
@@ -35,9 +37,12 @@ def window(qt_app, tmp_path):
 
 
 def test_defaults(window, tmp_path):
-    assert window.semitones.currentData() == 2
-    assert "Bb trumpet" in window.semitones.currentText()
-    assert window.semitones.count() == 23
+    assert window.source_instrument.currentData() == 0
+    assert window.target_instrument.currentData() == 2
+    assert "concert pitch" in window.source_instrument.currentText()
+    assert "Bb trumpet" in window.target_instrument.currentText()
+    assert window.source_instrument.count() == window.target_instrument.count() == 23
+    assert window.semitones() == 2
     assert window.output_folder.text() == str(tmp_path)
     assert window.names_check.isChecked() is False
     assert window.key_mode.currentData() is KeyMode.FEWER
@@ -196,3 +201,48 @@ def test_overwrite_question_uses_clear_button_labels(qt_app):
     QTimer.singleShot(300, click_overwrite)
     assert app_module.ask(None, "Overwrite?", "x", yes="Overwrite", no="Cancel") is True
     assert labels == ["Overwrite", "Cancel"]
+
+
+def test_source_and_target_instrument_give_the_shift(window, tmp_path):
+    window.source_instrument.setCurrentIndex(window.source_instrument.findData(3))  # A clarinet
+    assert window.semitones() == -1
+    window.source_instrument.setCurrentIndex(window.source_instrument.findData(2))  # Bb: same as target
+    assert window.semitones() == 0
+    out = tmp_path / "out"
+    out.mkdir()
+    window.set_output_folder(out)
+    window.save()
+    assert [p.name for p in out.iterdir()] == ["my screenshot_transposed_+0.png"]
+
+
+def test_title_and_composer_fields_end_up_in_the_result(window):
+    assert "<work-title>" not in window.result_xml
+    window.title_edit.setText("Banana Boat")
+    window.composer_edit.setText("Trad.")
+    QTest.qWait(50)
+    assert "<work-title>Banana Boat</work-title>" in window.result_xml
+    assert 'type="composer">Trad.</creator>' in window.result_xml
+    window.title_edit.setText("")
+    QTest.qWait(50)
+    assert "<work-title>" not in window.result_xml
+
+
+def test_range_marking_only_for_the_bb_trumpet(window):
+    window.octave_buttons.buttons()[2].click()  # +1 octave: the trumpet range is exceeded
+    assert 'color="' in window.result_xml
+    window.target_instrument.setCurrentIndex(window.target_instrument.findData(7))  # F horn
+    assert 'color="' not in window.result_xml
+    assert window._octave() == 0
+
+
+def test_steps_panel_lists_seven_steps_and_follows_progress(qt_app, tmp_path):
+    win = MainWindow()
+    assert win.steps_view.toPlainText().count("\n") + 1 == 7
+    assert win.highlighted_steps() == (1,)
+    source = tmp_path / "shot.png"
+    source.write_bytes((FIXTURES / "scale_d_major.png").read_bytes())
+    win.load_image(source)
+    assert win.highlighted_steps() == (2, 3)
+    win.apply_recognition(SCORE)
+    assert win.highlighted_steps() == (4, 5, 6, 7)
+    win.close()
