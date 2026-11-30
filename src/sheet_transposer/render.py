@@ -11,6 +11,7 @@ import html
 import locale
 import os
 import re
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -54,6 +55,13 @@ _qt_app = None
 verovio.enableLog(verovio.LOG_OFF)
 
 
+def _headless_platform() -> str | None:
+    """Qt platform for drawing without a window. Qt's 'offscreen' platform has no system fonts
+    on Windows (all text becomes empty boxes), so Windows uses its real platform; that needs no
+    visible window, only the normal desktop session of a logged-in user."""
+    return None if sys.platform == "win32" else "offscreen"
+
+
 def _ensure_qt() -> None:
     """Qt's painting classes need an application object; create a headless one if needed.
 
@@ -62,7 +70,9 @@ def _ensure_qt() -> None:
     """
     global _qt_app
     if QApplication.instance() is None:
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        platform = _headless_platform()
+        if platform:
+            os.environ.setdefault("QT_QPA_PLATFORM", platform)
         _qt_app = QApplication([])
 
 

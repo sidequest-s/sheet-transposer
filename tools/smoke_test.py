@@ -6,7 +6,8 @@ Checks, on the finished build and not on the source tree:
   1. no pickle-style or training-checkpoint files are inside (they can run code when loaded),
   2. the three recognition models inside match their pinned SHA-256 values,
   3. the command-line program transposes a test image end to end (PNG, PDF, MusicXML),
-  4. the window program starts and stays alive (headless, with Qt's offscreen platform).
+  4. text (note names, title) is really drawn, not shown as empty boxes (a Windows font problem),
+  5. the window program starts and stays alive.
 """
 
 from __future__ import annotations
@@ -75,8 +76,34 @@ def check_command_line(folder: Path) -> None:
     print("ok: command line transposed the test image to PNG, PDF and MusicXML")
 
 
+def ink(png: Path) -> int:
+    """Number of clearly dark pixels in a PNG (empty text boxes are almost white)."""
+    from PIL import Image
+
+    with Image.open(png) as image:
+        return sum(1 for value in image.convert("L").get_flattened_data() if value < 100)
+
+
+def check_text_is_drawn(folder: Path) -> None:
+    cli = str(program(folder, "SheetTransposer-cli"))
+    with tempfile.TemporaryDirectory() as work:
+        plain, texted = Path(work) / "plain.png", Path(work) / "texted.png"
+        base = [cli, str(TEST_IMAGE)]
+        for target, extra in ((plain, []), (texted, ["--names", "en", "--title", "Smoke Test Title"])):
+            run = subprocess.run([*base, str(target), *extra], capture_output=True, text=True, timeout=600)
+            if run.returncode != 0:
+                fail(f"command line exited with {run.returncode}\n{run.stdout}\n{run.stderr}")
+        added = ink(texted) - ink(plain)
+        if added < 1500:  # a title and eight note names add several thousand dark pixels
+            fail(f"note names and title add only {added} dark pixels: text is not drawn (missing fonts?)")
+    print(f"ok: text is drawn ({added} dark pixels added by note names and a title)")
+
+
 def check_window(folder: Path) -> None:
-    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
+    # Offscreen avoids a visible window; on Windows that platform has no fonts, so use the real one.
+    env = dict(os.environ)
+    if os.name != "nt":
+        env["QT_QPA_PLATFORM"] = "offscreen"
     process = subprocess.Popen(
         [str(program(folder, "SheetTransposer"))], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
     )
@@ -98,6 +125,7 @@ def main() -> None:
     folder = Path(sys.argv[1]).resolve()
     check_files(folder)
     check_command_line(folder)
+    check_text_is_drawn(folder)
     check_window(folder)
     print("SMOKE TEST PASSED")
 

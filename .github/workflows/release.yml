@@ -19,7 +19,7 @@ jobs:
       id-token: write # build provenance (signed attestation), public repositories only
       attestations: write
     env:
-      QT_QPA_PLATFORM: offscreen
+      QT_QPA_PLATFORM: windows # Qt's offscreen platform has no fonts on Windows
       VERSION: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -309,3 +309,15 @@ def test_valve_numbers_have_a_visible_gap_between_neighbouring_notes():
         if a[1] == b[1]  # same row
     ]
     assert gaps and min(gaps) >= 0.25 * texts[0][2]
+
+
+def test_headless_drawing_uses_the_real_platform_on_windows(monkeypatch):
+    """Qt's 'offscreen' platform has no system fonts on Windows: all text came out as empty boxes."""
+    from sheet_transposer.render import _headless_platform
+
+    monkeypatch.setattr("sys.platform", "win32")
+    assert _headless_platform() is None
+    monkeypatch.setattr("sys.platform", "darwin")
+    assert _headless_platform() == "offscreen"
+    monkeypatch.setattr("sys.platform", "linux")
+    assert _headless_platform() == "offscreen"

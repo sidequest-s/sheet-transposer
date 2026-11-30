@@ -14,11 +14,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - os: macos-latest
+            qpa: offscreen
+          - os: windows-latest
+            qpa: windows # Qt's offscreen platform has no fonts on Windows: text would be empty boxes
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
-      QT_QPA_PLATFORM: offscreen
+      QT_QPA_PLATFORM: ${{ matrix.qpa }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
