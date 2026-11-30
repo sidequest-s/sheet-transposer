@@ -26,6 +26,7 @@ from .transpose import (
     suggest_octave,
     transpose_key,
     transpose_pitch,
+    trumpet_fingering,
 )
 
 OUT_OF_RANGE_COLOR = "#FF0000"
@@ -371,6 +372,7 @@ def transpose_score(
     title: str = "",
     composer: str = "",
     mark_range: bool = True,
+    fingerings: bool = False,
 ) -> ET.Element:
     """Transpose an extracted single-staff score; result is in treble clef.
 
@@ -380,7 +382,8 @@ def transpose_score(
     tie continuations) gets its name above it. Bars are numbered from `first_measure`.
     With `layout` ORIGINAL the line breaks of the source are kept, otherwise dropped.
     A non-empty `title` / `composer` is written as the heading of the sheet. `mark_range`
-    switches the Bb trumpet range colouring off (for other target instruments).
+    switches the Bb trumpet range colouring off (for other target instruments). With `fingerings`
+    the Bb trumpet valve numbers are written above the notes (above the note names, if both).
     """
     mode = KeyMode(key.value) if isinstance(key, Spelling) else key
     out = copy.deepcopy(line)
@@ -428,12 +431,17 @@ def transpose_score(
                 _write_accidental(child, result, shown_fifths, written)
                 if mark_range and is_out_of_range(result):
                     child.set("color", OUT_OF_RANGE_COLOR)
-                if names is not None and not _is_tie_continuation(child):
-                    lyric = ET.SubElement(child, "lyric", number="1", placement="above")
-                    ET.SubElement(lyric, "syllabic").text = "single"
-                    ET.SubElement(lyric, "text").text = note_name(
-                        result, german=names is NameStyle.GERMAN
-                    )
+                if not _is_tie_continuation(child):
+                    texts = []  # top line first: valves, then the note name
+                    valves = trumpet_fingering(result) if fingerings else None
+                    if valves:
+                        texts.append(valves)
+                    if names is not None:
+                        texts.append(note_name(result, german=names is NameStyle.GERMAN))
+                    for number, text in enumerate(texts, start=1):
+                        lyric = ET.SubElement(child, "lyric", number=str(number), placement="above")
+                        ET.SubElement(lyric, "syllabic").text = "single"
+                        ET.SubElement(lyric, "text").text = text
         _add_beams(measure, _beat_length(divisions, beats, beat_type))
         for note in measure.findall("note"):
             _sort_note_children(note)

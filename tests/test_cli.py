@@ -126,3 +126,17 @@ def test_range_marking_and_auto_octave_only_for_the_bb_trumpet(tmp_path, capsys)
     assert "octave +0" in capsys.readouterr().out
     score = parse_musicxml((tmp_path / "result.musicxml").read_text(encoding="utf-8"))
     assert not any(n.get("color") for n in score.iter("note"))
+
+
+def test_valves_option_writes_the_fingerings(tmp_path):
+    out = tmp_path / "result.png"
+    assert cli.main([str(SCALE), str(out), "--musicxml", "--valves"]) == 0
+    score = parse_musicxml((tmp_path / "result.musicxml").read_text(encoding="utf-8"))
+    texts = {t.text for t in score.iter("text") if t.text}
+    assert texts and texts <= {"0", "1", "2", "12", "13", "23", "123"}
+
+
+def test_valves_option_is_refused_for_other_instruments(tmp_path, capsys):
+    assert cli.main([str(SCALE), str(tmp_path / "x.png"), "--valves", "--target", "7"]) == 1
+    assert "trumpet" in capsys.readouterr().err
+    assert not (tmp_path / "x.png").exists()

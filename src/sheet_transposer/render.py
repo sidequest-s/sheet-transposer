@@ -31,6 +31,7 @@ from PySide6.QtWidgets import QApplication
 
 from .musicxml_io import parse_musicxml, to_string
 
+LYRIC_WORD_SPACE = 4  # staff spaces between neighbouring texts above the notes
 PNG_WIDTH = 1654  # pixels; A4 width at 200 dpi
 PDF_DPI = 300
 
@@ -103,8 +104,16 @@ def render_svg_pages(musicxml: str, fit_height: bool = True) -> list[str]:
         has_breaks = any(p.get("new-system") == "yes" for p in root.iter("print"))
         breaks = "encoded" if has_breaks else "auto"  # encoded = the line breaks in the score
         header = "auto" if root.find("credit") is not None else "none"  # title and composer
+        # Note names and valve numbers above the notes must not run together in dense passages.
+        word_space = {"lyricWordSpace": LYRIC_WORD_SPACE} if root.find(".//lyric") is not None else {}
         toolkit.setOptions(
-            {**_BASE_OPTIONS, "adjustPageHeight": fit_height, "breaks": breaks, "header": header}
+            {
+                **_BASE_OPTIONS,
+                "adjustPageHeight": fit_height,
+                "breaks": breaks,
+                "header": header,
+                **word_space,
+            }
         )
         if not toolkit.loadData(to_string(root)) or toolkit.getPageCount() == 0:
             raise ValueError("The score could not be engraved.")

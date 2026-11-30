@@ -289,3 +289,23 @@ def test_long_title_and_long_composer_do_not_run_into_each_other(tmp_path):
 def test_very_long_texts_still_fit_on_the_page(tmp_path):
     width, box, _ = heading_box(tmp_path, title="W" * 150, composer="M" * 150)
     assert box is not None and box[0] >= 20 and box[2] <= width - 20  # not cut off at the edges
+
+
+def test_valve_numbers_have_a_visible_gap_between_neighbouring_notes():
+    """Dense passages: '12' next to '2' must not run together into '122'."""
+    from sheet_transposer.render import _text_width
+
+    line = extract_staff(parse_musicxml(Path(__file__).parent.joinpath("fixtures", "invented_g_major.musicxml").read_text(encoding="utf-8")), "P1", 1)
+    xml = to_string(transpose_score(line, 2, 0, Spelling.SHARPS, fingerings=True))
+    svg = qt_compatible_svg(render_svg_pages(xml)[0])
+    texts = [
+        (float(x), float(y), float(size), text)
+        for x, y, size, text in re.findall(r'<text x="([\d.]+)" y="([\d.]+)" font-size="([\d.]+)px">\s*<tspan[^>]*>([0-3]+)</tspan>', svg)
+    ]
+    assert len(texts) > 8
+    gaps = [
+        b[0] - (a[0] + _text_width(a[3], a[2], bold=False))
+        for a, b in zip(texts, texts[1:])
+        if a[1] == b[1]  # same row
+    ]
+    assert gaps and min(gaps) >= 0.25 * texts[0][2]

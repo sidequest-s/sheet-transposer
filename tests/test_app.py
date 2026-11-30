@@ -246,3 +246,22 @@ def test_steps_panel_lists_seven_steps_and_follows_progress(qt_app, tmp_path):
     win.apply_recognition(SCORE)
     assert win.highlighted_steps() == (4, 5, 6, 7)
     win.close()
+
+
+def test_valve_numbers_option_only_for_the_bb_trumpet(window):
+    assert window.valves_check.isEnabled() and not window.valves_check.isChecked()
+    window.valves_check.setChecked(True)
+    assert "<lyric" in window.result_xml
+    window.target_instrument.setCurrentIndex(window.target_instrument.findData(7))  # F horn
+    assert not window.valves_check.isEnabled()
+    assert not window.valves_check.isChecked()
+    assert "<lyric" not in window.result_xml
+    window.target_instrument.setCurrentIndex(window.target_instrument.findData(2))
+    assert window.valves_check.isEnabled() and not window.valves_check.isChecked()
+
+
+def test_unchecking_the_valve_numbers_redraws_the_preview(window):
+    window.valves_check.setChecked(True)
+    assert "<lyric" in window.result_xml
+    window.valves_check.setChecked(False)
+    assert "<lyric" not in window.result_xml

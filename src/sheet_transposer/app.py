@@ -88,7 +88,7 @@ STEPS = (
     "Click Recognize.",
     "Pick the staff you want in the list.",
     "Choose the instrument of the sheet and the one to write for.",
-    "Optional: title, composer, key, note names, line layout.",
+    "Optional: title, composer, key, note names, valve numbers, line layout.",
     "Check the preview, then click Save.",
 )
 LAYOUT_LABELS = {
@@ -257,6 +257,9 @@ class MainWindow(QMainWindow):
         instrument_row.addWidget(self.source_instrument, stretch=1)
         instrument_row.addWidget(QLabel("→ write for"))
         instrument_row.addWidget(self.target_instrument, stretch=1)
+        self.valves_check = QCheckBox("Trumpet valve numbers above the notes")
+        self.valves_check.setToolTip("Standard fingerings of the Bb trumpet, e.g. 0 = open, 12 = valves 1 and 2")
+        self.valves_check.toggled.connect(self._on_option_toggled)
         self.title_edit = QLineEdit()
         self.title_edit.setPlaceholderText("optional")
         self.composer_edit = QLineEdit()
@@ -338,6 +341,7 @@ class MainWindow(QMainWindow):
         form.addRow("Octave:", octave_row)
         form.addRow("Key signature:", self.key_mode)
         form.addRow("", names_row)
+        form.addRow("", self.valves_check)
         form.addRow("Line layout:", self.layout_mode)
         form.addRow("First bar number:", self.first_bar)
         form.addRow("Output folder:", folder_row)
@@ -520,12 +524,15 @@ class MainWindow(QMainWindow):
         self._update_preview()
 
     def _on_semitones_changed(self) -> None:
+        self.valves_check.setEnabled(self._is_trumpet())
+        if not self._is_trumpet():
+            self.valves_check.setChecked(False)  # valve numbers exist for the Bb trumpet only
         if self.line is not None:
             self._apply_suggested_octave()
             self._update_preview()
 
     def _on_option_toggled(self, checked: bool = True) -> None:
-        if checked or self.sender() is self.names_check:
+        if checked or self.sender() in (self.names_check, self.valves_check):
             self._update_preview()
 
     def _apply_suggested_octave(self) -> None:
@@ -560,6 +567,7 @@ class MainWindow(QMainWindow):
             title=self.title_edit.text(),
             composer=self.composer_edit.text(),
             mark_range=self._is_trumpet(),
+            fingerings=self.valves_check.isChecked(),
         )
         self.result_xml = to_string(transposed)
         try:

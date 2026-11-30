@@ -12,7 +12,9 @@ B♭ trumpet (+2 semitones). Runs fully offline on Windows and macOS.
 3. Pick the staff you want (e.g. the vocal line of a full score).
 4. Choose the instrument the sheet is written for and the instrument you want it for
    (default: concert pitch / C instruments → B♭ trumpet, +2 semitones), the octave, the key
-   signature, note names, line layout, and optionally a title and a composer.
+   signature, note names, line layout, and optionally a title and a composer. For the B♭
+   trumpet you can also print the valve numbers above the notes (standard fingerings, e.g.
+   0 = open, 12 = valves 1 and 2; notes outside the trumpet range get none).
 5. Save the result as PNG, optionally also as PDF and MusicXML.
 
 Command line: `sheet-transposer IN.png OUT.png --source 0 --target 2 --title "Song"`

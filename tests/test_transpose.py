@@ -15,6 +15,7 @@ from sheet_transposer.transpose import (
     Pitch,
     TRUMPET_OFFSET,
     Spelling,
+    trumpet_fingering,
     is_out_of_range,
     note_name,
     semitones_between,
@@ -230,3 +231,48 @@ def test_pitch_moves_exactly_even_when_two_instruments_are_far_apart():
             result = transpose_pitch(note, semitones, fifths, to_key)
             assert result.midi - note.midi == semitones
             assert -2 <= result.alter <= 2
+
+
+# --- valve fingerings of the Bb trumpet ----------------------------------------
+
+STANDARD_FINGERINGS = {  # written pitch -> valves (0 = open)
+    "F#3": "123", "G3": "13", "G#3": "23", "A3": "12", "Bb3": "1", "B3": "2",
+    "C4": "0", "C#4": "123", "D4": "13", "Eb4": "23", "E4": "12", "F4": "1", "F#4": "2",
+    "G4": "0", "G#4": "23", "A4": "12", "Bb4": "1", "B4": "2",
+    "C5": "0", "C#5": "12", "D5": "1", "Eb5": "2", "E5": "0", "F5": "1", "F#5": "2",
+    "G5": "0", "G#5": "23", "A5": "12", "Bb5": "1", "B5": "2", "C6": "0",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("name, valves", STANDARD_FINGERINGS.items())
+def test_standard_trumpet_fingerings(name, valves):
+    assert trumpet_fingering(p(name)) == valves
+
+
+def test_enharmonic_spellings_get_the_same_fingering():
+    assert trumpet_fingering(p("Gb4")) == trumpet_fingering(p("F#4")) == "2"
+    assert trumpet_fingering(p("Db4")) == trumpet_fingering(p("C#4")) == "123"
+    assert trumpet_fingering(p("Cb5")) == trumpet_fingering(p("B4")) == "2"
+
+
+@pytest.mark.parametrize("name", ["E3", "F3", "C#6", "D6", "C2"])
+def test_no_fingering_outside_the_trumpet_range(name):
+    assert trumpet_fingering(p(name)) is None
+
+
+def test_every_fingering_follows_the_valve_rule():
+    """Valve 1 lowers by 2 semitones, valve 2 by 1, valve 3 by 3; combinations add up. A note
+    lies that many semitones below the next open note (C4 G4 C5 E5 G5 C6) at or above it."""
+    lowering = {"1": 2, "2": 1, "3": 3}
+    open_notes = [60, 67, 72, 76, 79, 84]
+    for midi in range(RANGE_LOW, RANGE_HIGH + 1):
+        step, alter = STEPS_FOR_MIDI[midi % 12]
+        valves = trumpet_fingering(Pitch(step, alter, midi // 12 - 1))
+        assert valves is not None
+        expected = min(note for note in open_notes if note >= midi) - midi
+        assert sum(lowering.get(v, 0) for v in valves) == expected, (midi, valves)
+        assert valves == "".join(sorted(set(valves)))
+
+
+STEPS_FOR_MIDI = {0: ("C", 0), 1: ("C", 1), 2: ("D", 0), 3: ("D", 1), 4: ("E", 0), 5: ("F", 0),
+                  6: ("F", 1), 7: ("G", 0), 8: ("G", 1), 9: ("A", 0), 10: ("A", 1), 11: ("B", 0)}  # fmt: skip

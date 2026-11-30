@@ -340,3 +340,65 @@ def test_out_of_range_marking_can_be_switched_off(score):
     plain = transpose_score(bass, 2, 1, mark_range=False)
     assert any(n.get("color") for n in marked.iter("note"))
     assert not any(n.get("color") for n in plain.iter("note"))
+
+
+# --- valve numbers above the notes -------------------------------------------
+
+
+def lyric_texts(root):
+    """Per pitched note: {lyric number: text}."""
+    return [
+        {ly.get("number"): ly.findtext("text") for ly in note.findall("lyric")}
+        for note in root.iter("note")
+        if note.find("pitch") is not None
+    ]
+
+
+def test_fingerings_are_written_above_the_notes(score):
+    line = extract_staff(score, "P1", 1)
+    out = transpose_score(line, 2, 0, fingerings=True)
+    texts = lyric_texts(out)
+    assert texts and all(set(t) <= {"1"} for t in texts)
+    from sheet_transposer.transpose import trumpet_fingering
+
+    for note in (n for n in out.iter("note") if n.find("pitch") is not None):
+        if any(x.get("type") == "stop" for x in list(note.iter("tie")) + list(note.iter("tied"))):
+            continue  # tied continuations carry no text
+        shown = {ly.get("number"): ly.findtext("text") for ly in note.findall("lyric")}
+        pitch = Pitch(
+            note.findtext("pitch/step"),
+            int(note.findtext("pitch/alter") or 0),
+            int(note.findtext("pitch/octave")),
+        )
+        assert shown.get("1") == trumpet_fingering(pitch)
+
+
+def test_no_fingerings_by_default(score):
+    out = transpose_score(extract_staff(score, "P1", 1), 2, 0)
+    assert all(not t for t in lyric_texts(out))
+
+
+def test_fingerings_above_names_when_both_are_on(score):
+    out = transpose_score(extract_staff(score, "P1", 1), 2, 0, names=NameStyle.ENGLISH, fingerings=True)
+    first = next(t for t in lyric_texts(out) if t)
+    assert set(first) == {"1", "2"}  # 1 = top line = valves, 2 = below it = the note name
+    assert first["2"] in {"A", "A#", "Bb", "B", "C", "C#", "D", "D#", "Eb", "E", "F", "F#", "G", "G#"}
+    assert first["1"] in {"0", "1", "2", "12", "13", "23", "123"}
+
+
+def test_tied_continuations_and_rests_get_no_fingering(score):
+    line = extract_staff(score, "P1", 1)
+    out = transpose_score(line, 2, 0, fingerings=True)
+    for note in out.iter("note"):
+        tied_stop = any(x.get("type") == "stop" for x in list(note.iter("tie")) + list(note.iter("tied")))
+        if note.find("rest") is not None or tied_stop:
+            assert note.find("lyric") is None
+
+
+def test_out_of_range_notes_get_no_fingering(score):
+    line = extract_staff(score, "P1", 1)
+    out = transpose_score(line, 2, 1, fingerings=True)  # an octave up: the top notes leave the range
+    assert any(n.get("color") for n in out.iter("note"))
+    for note in out.iter("note"):
+        if note.get("color"):
+            assert note.find("lyric") is None

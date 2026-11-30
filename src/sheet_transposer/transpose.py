@@ -129,6 +129,26 @@ def _spell(midi: int, step: str) -> Pitch:
     return Pitch(step, midi - Pitch(step, 0, octave).midi, octave)
 
 
+# Standard valve fingerings of the Bb trumpet by written pitch (MIDI number): "0" = open, otherwise
+# the valves pressed. Valve 1 lowers by 2 semitones, valve 2 by 1, valve 3 by 3; a note lies that
+# many semitones below the next open note (C4 G4 C5 E5 G5 C6). tests/test_transpose.py checks every
+# entry against this rule. Where alternatives exist (e.g. 12 or 3 for a minor third below an open
+# note) the usual first choice is listed. Sources: Wikiversity "Trumpet" (valve rule and the
+# chromatic table C4-C5), Wikipedia/Commons "Special-T trumpet overtone series" (F#3 = 1-2-3, G3 = 1-3).
+_TRUMPET_FINGERINGS = {
+    54: "123", 55: "13", 56: "23", 57: "12", 58: "1", 59: "2",
+    60: "0", 61: "123", 62: "13", 63: "23", 64: "12", 65: "1", 66: "2",
+    67: "0", 68: "23", 69: "12", 70: "1", 71: "2",
+    72: "0", 73: "12", 74: "1", 75: "2", 76: "0", 77: "1", 78: "2",
+    79: "0", 80: "23", 81: "12", 82: "1", 83: "2", 84: "0",
+}  # fmt: skip
+
+
+def trumpet_fingering(pitch: Pitch) -> str | None:
+    """Valve numbers for a written pitch ("0" open, "12", "123" ...); None outside F#3..C6."""
+    return _TRUMPET_FINGERINGS.get(pitch.midi)
+
+
 def is_out_of_range(pitch: Pitch) -> bool:
     """True if the written pitch lies outside the Bb trumpet range F#3..C6."""
     return not RANGE_LOW <= pitch.midi <= RANGE_HIGH

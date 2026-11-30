@@ -2,7 +2,7 @@
 
     sheet-transposer INPUT.png OUTPUT.png [--source 0] [--target 2] [--octave auto] [--staff N]
                      [--key fewer|sharps|flats|max2|max1|none] [--first-bar N] [--names en|de]
-                     [--layout compact|original] [--title TEXT] [--composer TEXT]
+                     [--layout compact|original] [--title TEXT] [--composer TEXT] [--valves]
                      [--pdf] [--musicxml] [--crop L,T,R,B] [--force]
     sheet-transposer INPUT.png --list-staves
 
@@ -70,6 +70,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--target", type=_offset, default=DEFAULT_TARGET_OFFSET, help="offset of the target instrument"
+    )
+    parser.add_argument(
+        "--valves", action="store_true", help="write the Bb trumpet valve numbers above the notes"
     )
     parser.add_argument("--title", default="", help="title printed above the music")
     parser.add_argument("--composer", default="", help="composer printed above the music")
@@ -146,6 +149,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: no usable staff {args.staff or ''} (see --list-staves)", file=sys.stderr)
         return 1
 
+    if args.valves and args.target != TRUMPET_OFFSET:
+        print("error: valve numbers are only available for the Bb trumpet (--target 2)", file=sys.stderr)
+        return 1
+
     key = KeyMode(args.key)
     line = extract_staff(score, chosen.part_id, chosen.staff)
     semitones = semitones_between(args.source, args.target)
@@ -167,6 +174,7 @@ def main(argv: list[str] | None = None) -> int:
             title=args.title,
             composer=args.composer,
             mark_range=is_trumpet,
+            fingerings=args.valves,
         )
     )
 
