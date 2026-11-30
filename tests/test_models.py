@@ -137,5 +137,13 @@ def test_runtime_package_contains_no_download_code():
     source_dir = Path(models.__file__).parent
     for path in source_dir.glob("*.py"):
         text = path.read_text(encoding="utf-8")
-        for forbidden in ("urllib", "urlopen", "requests", "http.client", "socket"):
+        for forbidden in ("urllib", "urlopen", "requests", "http.client"):
             assert forbidden not in text, f"{forbidden} in {path.name}"
+        # `socket` appears only in the network kill-switch, which uses it to BLOCK connections.
+        if path.name != "netguard.py":
+            assert "socket" not in text, f"socket in {path.name}"
+
+
+def test_the_kill_switch_only_blocks_and_never_connects():
+    text = (Path(models.__file__).parent / "netguard.py").read_text(encoding="utf-8")
+    assert "create_connection(" not in text and ".send(" not in text and ".recv(" not in text

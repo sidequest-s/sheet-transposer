@@ -4,6 +4,9 @@ import sys
 
 
 def main() -> int:
+    from . import netguard
+
+    netguard.install()  # first thing: from here on no Python code can reach another computer
     if len(sys.argv) > 1:
         from .cli import main as cli_main
 

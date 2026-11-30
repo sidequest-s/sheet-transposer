@@ -31,4 +31,12 @@ jobs:
       - run: uv sync --locked
       # Downloads the three recognition models and checks them against the pinned SHA-256 values.
       - run: uv run python tools/fetch_models.py
-      - run: uv run pytest -q
+      - run: uv run pytest -q --basetemp=test-output
+      # On a failure keep the pictures the tests drew, to see what differs between systems.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: test-output-${{ matrix.os }}
+          path: test-output
+          retention-days: 3
+          if-no-files-found: ignore

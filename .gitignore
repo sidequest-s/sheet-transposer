@@ -21,3 +21,6 @@ models/
 # OS
 .DS_Store
 Thumbs.db
+
+# pytest output kept by the CI on failure
+test-output/
