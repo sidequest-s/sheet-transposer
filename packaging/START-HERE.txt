@@ -1,0 +1,20 @@
+Sheet Transposer
+================
+Turns a screenshot of sheet music into a transposed sheet. Works offline: nothing is sent
+anywhere, there are no updates and no telemetry.
+
+Start:   double-click SheetTransposer.exe
+         (keep the "_internal" folder next to it; do not move the .exe alone)
+
+Windows may show "Windows protected your PC" (SmartScreen) because this free program is not
+signed with a paid certificate. Click "More info" -> "Run anyway" only if you downloaded the ZIP
+from the project's GitHub page and its SHA-256 matches SHA256SUMS.txt:
+    PowerShell:  Get-FileHash .\SheetTransposer-...-windows-x64.zip
+
+How to use:  open an image, (optional) drag a rectangle around the notes, click Recognize,
+             pick the staff, choose the instruments, Save.
+
+Command line version:  SheetTransposer-cli.exe INPUT.png OUTPUT.png --help
+
+Licence: GNU AGPL v3 (see LICENSE). Third-party components: THIRD_PARTY_NOTICES.md.
+Only use sheet music you are allowed to use.
