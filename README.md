@@ -7,7 +7,7 @@ B♭ trumpet (+2 semitones). **Runs fully offline** on Windows and macOS.
 
 ## Download (Windows, 64-bit)
 1. Go to **[Releases](../../releases)** and download `SheetTransposer-…-windows-x64.zip`
-   (about 250 MB; the program contains its own recognition models).
+   (several hundred MB; the program contains its own recognition models).
 2. Right-click the ZIP → *Extract all…*. Keep the folder together.
 3. Double-click **`SheetTransposer.exe`**.
 
@@ -60,7 +60,7 @@ only). Fingerings are the standard ones; alternatives are not shown.
 ## Privacy and safety
 - **No network access at runtime**, no telemetry, no automatic updates, no settings file, no
   registry entries, no autostart. A built-in switch refuses every connection to other computers,
-  and the released program was checked while the operating system blocked the network.
+  and the finished Windows program is tested on every release while a firewall rule blocks all its network access.
 - Only the image you choose is read; only the files you save (and a temporary folder that is
   deleted again) are written.
 - Images are checked before use: only real PNG/JPEG files, size limits, and the image is re-encoded
