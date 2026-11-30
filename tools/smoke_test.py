@@ -7,12 +7,15 @@ Checks, on the finished build and not on the source tree:
   2. the three recognition models inside match their pinned SHA-256 values,
   3. the command-line program transposes a test image end to end (PNG, PDF, MusicXML),
   4. text (note names, title) is really drawn, not shown as empty boxes (a Windows font problem),
-  5. the window program starts and stays alive.
+  5. everything also works when the program, the image, the output and the temporary folder are in
+     folders with umlauts and non-Latin characters (a Windows user name like "Müller"),
+  6. the window program starts and stays alive.
 """
 
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -99,6 +102,37 @@ def check_text_is_drawn(folder: Path) -> None:
     print(f"ok: text is drawn ({added} dark pixels added by note names and a title)")
 
 
+def check_non_ascii_paths(folder: Path) -> None:
+    """Some libraries (OpenCV, the engraver) fail on Windows when a path is not plain ASCII."""
+    with tempfile.TemporaryDirectory() as work:
+        base = Path(work) / "Müller Ärger 音楽"
+        program_folder = base / "Programm-ß" / "SheetTransposer"
+        shutil.copytree(folder, program_folder)
+        temp = base / "Temp-ü"
+        temp.mkdir()
+        image = base / "Eingabe-ö.png"
+        shutil.copy(TEST_IMAGE, image)
+        out = base / "Ausgabe-é.png"
+        env = {**os.environ, "TEMP": str(temp), "TMP": str(temp), "TMPDIR": str(temp)}
+        run = subprocess.run(
+            [str(program(program_folder, "SheetTransposer-cli")), str(image), str(out), "--musicxml", "--names", "de"],
+            capture_output=True,
+            text=True,
+            timeout=600,
+            env=env,
+        )
+        if run.returncode != 0:
+            fail(f"with non-ASCII paths the command line exited with {run.returncode}\n{run.stdout}\n{run.stderr}")
+        if not out.read_bytes().startswith(b"\x89PNG") or ink(out) < 3000:
+            fail("with non-ASCII paths the result is missing or empty")
+        if "<fifths>4</fifths>" not in out.with_suffix(".musicxml").read_text(encoding="utf-8"):
+            fail("with non-ASCII paths the MusicXML is wrong")
+        leftovers = list(temp.iterdir())
+        if leftovers:
+            fail(f"temporary files left behind: {[p.name for p in leftovers]}")
+    print("ok: works from, and with files in, folders with umlauts and non-Latin characters")
+
+
 def check_window(folder: Path) -> None:
     # Offscreen avoids a visible window; on Windows that platform has no fonts, so use the real one.
     env = dict(os.environ)
@@ -126,6 +160,7 @@ def main() -> None:
     check_files(folder)
     check_command_line(folder)
     check_text_is_drawn(folder)
+    check_non_ascii_paths(folder)
     check_window(folder)
     print("SMOKE TEST PASSED")
 

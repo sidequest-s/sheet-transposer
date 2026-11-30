@@ -19,6 +19,9 @@ from homr.music_xml_generator import XmlGeneratorArguments
 
 from .image_input import prepare_image
 
+# Second switch, the library's documented one (the environment variable is set in __init__.py).
+getattr(onnxruntime, "disable_telemetry_events", lambda: None)()
+
 _CONFIG = ProcessingConfig(
     enable_debug=False,
     enable_cache=False,

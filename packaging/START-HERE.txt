@@ -11,6 +11,9 @@ signed with a paid certificate. Click "More info" -> "Run anyway" only if you do
 from the project's GitHub page and its SHA-256 matches SHA256SUMS.txt:
     PowerShell:  Get-FileHash .\SheetTransposer-...-windows-x64.zip
 
+If Windows reports a missing "VCRUNTIME140.dll" or "MSVCP140.dll", install the free
+"Microsoft Visual C++ Redistributable (x64)" from Microsoft and start again.
+
 How to use:  open an image, (optional) drag a rectangle around the notes, click Recognize,
              pick the staff, choose the instruments, Save.
 
