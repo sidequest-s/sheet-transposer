@@ -7,8 +7,9 @@ You will get a reply as soon as possible; this is a small hobby project, so ther
 
 ## What the program is designed to guarantee
 - **Offline:** no network access at runtime. A switch at program start refuses connections to other
-  computers and name lookups from Python code; the released program was also run while the operating
-  system blocked the network. Limit: the switch covers Python code; compiled libraries (Qt,
+  computers and name lookups from Python code; every release build is also tested while a Windows
+  firewall rule blocks all network access of the program (with a control showing that the rule
+  works). Limit: the switch covers Python code; compiled libraries (Qt,
   onnxruntime) do not use the network in this program but are not covered by it.
 - **Only your file, only your output:** the program reads the image you pick and writes the files you
   save plus a private temporary folder that it deletes.

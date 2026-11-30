@@ -33,6 +33,20 @@ jobs:
       - run: uv run python tools/fetch_models.py
       - run: uv run pytest -q
       - run: uv run pyinstaller packaging/sheet-transposer.spec --noconfirm
+      - name: Block the network for the built programs (proof that the program works offline)
+        shell: pwsh
+        run: |
+          $dir = (Resolve-Path dist/SheetTransposer).Path
+          foreach ($exe in "SheetTransposer.exe", "SheetTransposer-cli.exe") {
+            New-NetFirewallRule -DisplayName "block $exe" -Direction Outbound -Program "$dir\$exe" -Action Block | Out-Null
+          }
+          # Control: the same kind of rule must stop an ordinary download tool, otherwise the proof is worthless.
+          Copy-Item "$env:SystemRoot\System32\curl.exe" "$dir\control-curl.exe"
+          New-NetFirewallRule -DisplayName "block control" -Direction Outbound -Program "$dir\control-curl.exe" -Action Block | Out-Null
+          & "$dir\control-curl.exe" -sS -m 15 -o NUL https://github.com
+          if ($LASTEXITCODE -eq 0) { throw "the control download was not blocked" }
+          Remove-Item "$dir\control-curl.exe"
+          Write-Host "network is blocked for the program (control download failed as expected)"
       # The finished build is tested, not the source tree.
       - run: uv run python tools/smoke_test.py dist/SheetTransposer
       - name: Package
