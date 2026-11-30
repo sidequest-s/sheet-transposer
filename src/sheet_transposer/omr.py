@@ -13,6 +13,8 @@ import io
 import tempfile
 from pathlib import Path
 
+import cv2
+import numpy as np
 import onnxruntime
 from homr.main import ProcessingConfig, process_image
 from homr.music_xml_generator import XmlGeneratorArguments
@@ -21,6 +23,25 @@ from .image_input import prepare_image
 
 # Second switch, the library's documented one (the environment variable is set in __init__.py).
 getattr(onnxruntime, "disable_telemetry_events", lambda: None)()
+
+def imread_unicode(path: str, flags: int = cv2.IMREAD_COLOR):  # noqa: ANN201
+    """`cv2.imread` that also opens paths with non-ASCII characters on Windows.
+
+    OpenCV passes the path to the C library in the system code page, so a folder such as
+    C:\\Users\\Müller\\... cannot be opened and homr would report "no sheet music". Python reads the
+    bytes (it handles every path) and OpenCV only decodes them. Returns None on any failure, like imread.
+    """
+    try:
+        data = np.fromfile(path, dtype=np.uint8)
+    except OSError:
+        return None
+    if data.size == 0:
+        return None
+    return cv2.imdecode(data, flags)
+
+
+# homr calls cv2.imread(path) on the temporary copy of the image; make that call Unicode-safe.
+cv2.imread = imread_unicode
 
 _CONFIG = ProcessingConfig(
     enable_debug=False,
