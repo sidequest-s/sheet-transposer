@@ -45,6 +45,7 @@ jobs:
           New-NetFirewallRule -DisplayName "block control" -Direction Outbound -Program "$dir\control-curl.exe" -Action Block | Out-Null
           & "$dir\control-curl.exe" -sS -m 15 -o NUL https://github.com
           if ($LASTEXITCODE -eq 0) { throw "the control download was not blocked" }
+          $global:LASTEXITCODE = 0 # the failed control download is the expected result; do not fail the step with its code
           Remove-Item "$dir\control-curl.exe"
           Write-Host "network is blocked for the program (control download failed as expected)"
       # The finished build is tested, not the source tree.
