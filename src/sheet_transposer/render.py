@@ -103,14 +103,42 @@ def _c_number_format() -> Iterator[None]:
         locale.setlocale(locale.LC_NUMERIC, previous)
 
 
+def _verovio_data_dir() -> Path:
+    return Path(verovio.__file__).parent / "data"
+
+
+@contextmanager
+def _resource_path() -> Iterator[str]:
+    """The font folder as the engraver wants to be told about it.
+
+    The engraver (C++) cannot open non-ASCII absolute paths on Windows, for example when the program
+    was extracted to C:\\Users\\Müller\\... . A relative path is plain ASCII: for such folders the
+    program works inside the font folder's parent for the duration of the engraving.
+    """
+    data = _verovio_data_dir()
+    if str(data).isascii():
+        yield str(data)
+        return
+    try:
+        previous: str | None = os.getcwd()
+    except OSError:
+        previous = None
+    os.chdir(data.parent)
+    try:
+        yield data.name
+    finally:
+        if previous is not None:
+            os.chdir(previous)
+
+
 def render_svg_pages(musicxml: str, fit_height: bool = True) -> list[str]:
     """Engrave the score; one SVG string per page. `fit_height` trims each page to its content."""
     root = parse_musicxml(musicxml)
     for name in root.iter("part-name"):
         name.text = ""
-    with _c_number_format():
+    with _c_number_format(), _resource_path() as resources:
         toolkit = verovio.toolkit(False)
-        toolkit.setResourcePath(str(Path(verovio.__file__).parent / "data"))
+        toolkit.setResourcePath(resources)
         has_breaks = any(p.get("new-system") == "yes" for p in root.iter("print"))
         breaks = "encoded" if has_breaks else "auto"  # encoded = the line breaks in the score
         header = "auto" if root.find("credit") is not None else "none"  # title and composer
