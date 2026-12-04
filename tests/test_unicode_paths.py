@@ -10,7 +10,7 @@ from sheet_transposer import omr
 
 @pytest.fixture
 def picture(tmp_path):
-    folder = tmp_path / "Müller Ärger 音楽"
+    folder = tmp_path / "Ümläut Ärger 音楽"
     folder.mkdir()
     path = folder / "Eingabe-ö.png"
     pixels = np.random.default_rng(1).integers(0, 255, (40, 60, 3), dtype=np.uint8)
@@ -67,7 +67,7 @@ def test_non_ascii_resource_path_becomes_a_relative_path(tmp_path, monkeypatch):
 
     from sheet_transposer import render
 
-    data = tmp_path / "Müller Ärger 音楽" / "data"
+    data = tmp_path / "Ümläut Ärger 音楽" / "data"
     data.mkdir(parents=True)
     (data / "marker.txt").write_text("x", encoding="utf-8")
     monkeypatch.setattr(render, "_verovio_data_dir", lambda: data)
@@ -89,7 +89,7 @@ def test_engraving_works_from_a_folder_with_umlauts(tmp_path, monkeypatch):
     from sheet_transposer import render
     from sheet_transposer.musicxml_io import extract_staff, parse_musicxml, to_string, transpose_score
 
-    copy = tmp_path / "Müller Ärger 音楽" / "data"
+    copy = tmp_path / "Ümläut Ärger 音楽" / "data"
     shutil.copytree(Path(verovio.__file__).parent / "data", copy)
     monkeypatch.setattr(render, "_verovio_data_dir", lambda: copy)
     fixture = Path(__file__).parent / "fixtures" / "score_four_parts.musicxml"

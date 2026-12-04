@@ -140,7 +140,7 @@ def test_limited_key_signature_and_first_bar_number(window):
 
 
 def test_message_boxes_never_use_the_native_macos_dialog(qt_app):
-    # Native NSAlert crashed on macOS 27 (CoreUI exception while drawing the icon).
+    # Native NSAlert crashed on a recent macOS version (CoreUI exception while drawing the icon).
     box = message_box(None, QMessageBox.Icon.Warning, "Title", "Text")
     assert box.testOption(QMessageBox.Option.DontUseNativeDialog)
 

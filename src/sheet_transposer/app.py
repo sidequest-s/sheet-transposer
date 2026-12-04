@@ -105,7 +105,7 @@ def message_box(
     buttons: QMessageBox.StandardButton = QMessageBox.StandardButton.Ok,
 ) -> QMessageBox:
     """A message box drawn by Qt itself. The native macOS alert (NSAlert) crashed on
-    macOS 27 while drawing its icon, so native message boxes are never used."""
+    recent macOS versions while drawing its icon, so native message boxes are never used."""
     box = QMessageBox(icon, title, text, buttons, parent)
     box.setOption(QMessageBox.Option.DontUseNativeDialog)
     return box

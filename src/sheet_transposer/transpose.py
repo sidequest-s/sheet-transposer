@@ -14,7 +14,8 @@ STEP_PITCH_CLASS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 # Tonic letter of the major key with n fifths is FIFTHS_LETTERS[(n + 1) % 7].
 FIFTHS_LETTERS = "FCGDAEB"
 
-# Written range of a Bb trumpet (sources in the project design notes).
+# Written range of a Bb trumpet. Sources: https://andrewhugill.com/OrchestraManual/trumpet_range.html and
+# https://timbreandorchestration.org/isfee/extreme-orchestration/brass/trumpet (F#3 to C6).
 RANGE_LOW = 54  # F#3
 RANGE_HIGH = 84  # C6
 # Comfortable written range, used to suggest an octave.

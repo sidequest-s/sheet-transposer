@@ -28,7 +28,7 @@ def imread_unicode(path: str, flags: int = cv2.IMREAD_COLOR):  # noqa: ANN201
     """`cv2.imread` that also opens paths with non-ASCII characters on Windows.
 
     OpenCV passes the path to the C library in the system code page, so a folder such as
-    C:\\Users\\Müller\\... cannot be opened and homr would report "no sheet music". Python reads the
+    C:\\Users\\<name>\\... cannot be opened and homr would report "no sheet music". Python reads the
     bytes (it handles every path) and OpenCV only decodes them. Returns None on any failure, like imread.
     """
     try:

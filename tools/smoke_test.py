@@ -8,7 +8,7 @@ Checks, on the finished build and not on the source tree:
   3. the command-line program transposes a test image end to end (PNG, PDF, MusicXML),
   4. text (note names, title) is really drawn, not shown as empty boxes (a Windows font problem),
   5. everything also works when the program, the image, the output and the temporary folder are in
-     folders with umlauts and non-Latin characters (a Windows user name like "Müller"),
+     folders with umlauts and non-Latin characters (a Windows user name with an umlaut),
   6. the window program starts and stays alive.
 """
 
@@ -105,7 +105,7 @@ def check_text_is_drawn(folder: Path) -> None:
 def check_non_ascii_paths(folder: Path) -> None:
     """Some libraries (OpenCV, the engraver) fail on Windows when a path is not plain ASCII."""
     with tempfile.TemporaryDirectory() as work:
-        base = Path(work) / "Müller Ärger 音楽"
+        base = Path(work) / "Ümläut Ärger 音楽"
         program_folder = base / "Programm-ß" / "SheetTransposer"
         shutil.copytree(folder, program_folder)
         temp = base / "Temp-ü"

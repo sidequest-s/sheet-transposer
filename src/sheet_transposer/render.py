@@ -112,7 +112,7 @@ def _resource_path() -> Iterator[str]:
     """The font folder as the engraver wants to be told about it.
 
     The engraver (C++) cannot open non-ASCII absolute paths on Windows, for example when the program
-    was extracted to C:\\Users\\Müller\\... . A relative path is plain ASCII: for such folders the
+    was extracted to C:\\Users\\<name>\\... . A relative path is plain ASCII: for such folders the
     program works inside the font folder's parent for the duration of the engraving.
     """
     data = _verovio_data_dir()
