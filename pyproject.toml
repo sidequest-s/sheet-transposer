@@ -1,6 +1,6 @@
 [project]
 name = "sheet-transposer"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Turn a screenshot of sheet music into a transposed sheet (e.g. for Bb trumpet). Runs fully offline."
 readme = "README.md"
 license = "AGPL-3.0-only"

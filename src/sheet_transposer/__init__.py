@@ -2,7 +2,7 @@
 
 import os
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.1.0"
 
 # This program sends nothing anywhere. onnxruntime (used by the recognizer) ships Microsoft
 # telemetry code that is on by default and writes a session file into the temp folder at import.
