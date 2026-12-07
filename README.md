@@ -11,6 +11,9 @@ B♭ trumpet (+2 semitones). **Runs fully offline** on Windows and macOS.
 2. Right-click the ZIP → *Extract all…*. Keep the folder together.
 3. Double-click **`SheetTransposer.exe`**.
 
+Extract the ZIP into a folder inside your own user profile (for example *Documents*), not into a folder that other users
+or programs can write to: like any program folder, it loads its libraries from where it lives.
+
 Windows may warn *"Windows protected your PC"* (SmartScreen) because this free program is not
 signed with a paid certificate. Click *More info → Run anyway* **only if** the ZIP comes from this
 page and its checksum matches (next section).
