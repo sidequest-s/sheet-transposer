@@ -1,0 +1,30 @@
+name: Bug report
+description: Something does not work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please do not attach sheet music you are not allowed to share, and do not post
+        personal data. Security problems go to *Security → Report a vulnerability*, not here.
+  - type: input
+    id: version
+    attributes:
+      label: Program version
+      description: Shown in the About dialog (for example 0.1.0)
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Windows version and system type
+      description: For example Windows 11 64-bit, or Windows 11 on ARM
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Steps to reproduce, and the exact text of any error message.
+    validations:
+      required: true

@@ -1,7 +1,17 @@
 # sheet-transposer
 
-Turn a screenshot of sheet music into a new, transposed sheet — for example for a
-B♭ trumpet (+2 semitones). **Runs fully offline** on Windows and macOS.
+**Transpose sheet music from a screenshot.** Sheet Transposer reads a screenshot of printed sheet music
+(optical music recognition), and writes a new, transposed sheet as PNG, PDF or MusicXML — for example for a
+B♭ trumpet (+2 semitones), with optional note names and trumpet valve numbers above the notes.
+**Runs fully offline.** Free download for Windows; macOS and Linux run from source.
+
+*Deutsch: Noten per Screenshot einlesen und für die B-Trompete (oder andere Instrumente) transponieren — komplett offline.*
+
+> **The only official download page is [Releases](https://github.com/sidequest-s/sheet-transposer/releases).**
+> Copies elsewhere (other accounts, forums, videos, mirror sites) are not from the author. Compare the
+> checksum (below) before you run anything.
+
+*Developed with AI assistance (Claude Code) and tested by the author.*
 
 ![status](https://img.shields.io/badge/status-v0.1-blue) ![licence](https://img.shields.io/badge/licence-AGPL--3.0-green)
 
