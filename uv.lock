@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.14.*"
 
 [manifest]
@@ -125,7 +125,7 @@ wheels = [
 
 [[package]]
 name = "homr"
-version = "0.7.1"
+version = "1.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
@@ -137,9 +137,9 @@ dependencies = [
     { name = "types-pillow" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/87/61/3cbe7b307712d62aafce62c2c9c6d73654825938b964ee58108c362428b3/homr-0.7.1.tar.gz", hash = "sha256:8ee751219d504f0ce3edb1ac68fa031caf4db3fcba5253d33c4eec066216cee5", size = 112443, upload-time = "2026-11-10T18:18:51.096Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/42/ba/317a6270bc60f477d2bf00062bb1ff5270db0b4d35cb06e23ba86497df43/homr-1.0.0.tar.gz", hash = "sha256:bba4d3c46634572f2994fcb0649419adc321bdbdcf38584a377f8952fe816eb4", size = 124643, upload-time = "2026-12-10T16:49:20.521Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/66/43/bf958d1b16971cc7b67574cf797b3d2290712d873d632a78c7d6ae46e49a/homr-0.7.1-py3-none-any.whl", hash = "sha256:163a36b3b87a17f47c6deb5edc394573cc42b09418d18c7e9195b1e6133afc25", size = 125506, upload-time = "2026-11-10T18:18:52.188Z" },
+    { url = "https://files.pythonhosted.org/packages/d1/64/327b2a0b985822796d187ed743c6bf34cbbedbb84d972f61153b0b9f351e/homr-1.0.0-py3-none-any.whl", hash = "sha256:99085af8454d4e5dcc942feb6b1dbb937b79a0f133f478d12e81ae226548d54b", size = 142709, upload-time = "2026-12-10T16:49:21.529Z" },
 ]
 
 [package.optional-dependencies]
@@ -585,7 +585,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "defusedxml", specifier = "==0.7.1" },
-    { name = "homr", extras = ["cpu"], specifier = "==0.7.1" },
+    { name = "homr", extras = ["cpu"], specifier = "==1.0.0" },
     { name = "pyside6-essentials", specifier = "==6.12.0" },
     { name = "verovio", specifier = "==6.4.1" },
 ]
